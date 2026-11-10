@@ -1,0 +1,19 @@
+[workspace]
+members = [".", "crates/format"]
+
+[package]
+name = "mapmaker"
+version = "0.1.0"
+edition = "2024"
+description = "Dungeon maps (GM overview and battle maps) from a text description"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mapmaker-format = { path = "crates/format" }
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+svg = "0.18"
+
+# build.rs writes MANUAL.md from the format crate and the CLI definition.
+[build-dependencies]
+mapmaker-format = { path = "crates/format" }
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }

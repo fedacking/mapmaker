@@ -1,0 +1,70 @@
+# The Drowned Chapel: a small example dungeon.
+# Coordinates are squares (1 square = 5 ft). x grows right, y grows down.
+# Inside a room, positions are relative to the room's top-left corner.
+
+map "The Drowned Chapel"
+scale "5 ft (1.5 m)"
+note "A flooded shrine of a forgotten sea god, now a sahuagin lair."
+
+room 1 "Collapsed Stair" 0,0 6x6
+  note "Stairs climb to the cliff path. Loose stones: DC 12 Acrobatics to cross quickly."
+  stairs 0,1 2x3 "to surface" up west
+  rubble 3,3 3x3
+
+room 2 "Guard Post" 10,0 6x5
+  note "Two sahuagin dice with fish bones. Barrel of brackish water."
+  table 2,1 2x2
+  barrel 5,0
+  crate 5,4
+
+room 3 "Flooded Nave" 0,10 12x10 battle
+  note "Knee-deep water (difficult terrain). The statue's eyes are 50 gp pearls."
+  pillar 2,2
+  pillar 9,2
+  pillar 2,7
+  pillar 9,7
+  water 0,5 12x5
+  statue 5,1 2x2 "Dagon idol"
+  trap 5,4 "Pressure plate, opens sluice"
+  phase "Ambush"
+    note "Sahuagin rise from the water when the PCs reach the statue."
+    token S1 3,8 "Sahuagin"
+    token S2 8,8 "Sahuagin"
+    token S3 6,9 "Sahuagin priest"
+  phase "The Sluice Opens"
+    note "Water floods the whole nave; the deep channel is a swim check (DC 15)."
+    water 0,0 12x10
+    deep 4,3 4x7
+    token S3 6,6 "Sahuagin priest"
+    token E1 5,8 "Giant moray eel" large
+
+room 4 "Reliquary" circle 21,15 r4
+  note "Domed chamber. A coral reliquary holds the drowned saint's finger bone."
+  altar 3,3 2x2 "Coral reliquary"
+  brazier 1,4
+  brazier 6,4
+
+room 5 "Eel Grotto" cells 14,23 battle
+  note "Natural cave half-filled by a tidal pool. Home of the moray."
+  |##....####
+  |#.......##
+  |..~~~~...#
+  |.~====~...
+  |.~====~~..
+  |#.~~~~~..#
+  |##......##
+  token E1 4,3 "Giant moray eel" large hidden
+
+# Corridors join wall spots: `room.side@offset`, the offset counted from the wall's top or left end.
+corridor 1.east@2 -> 2.west@2
+corridor 1.south@2 -> 3.north@2 width=2
+corridor 2.south@2 -> 3.east@1
+corridor 3.east@7 -> 4.west@4
+corridor 4.south@4 -> 5.north@4
+
+door 1.east@2
+door 2.west@2 locked
+door 2.south@2
+door 3.east@7 secret
+door 4.west@4 double
+door 4.south@4 portcullis

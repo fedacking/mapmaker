@@ -1,0 +1,247 @@
+mod ascii;
+mod checks;
+mod cli;
+mod layout;
+mod svg;
+mod view;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::Parser;
+use mapmaker_format::Diagnostic;
+
+use crate::cli::{Cli, Command};
+use crate::layout::Dungeon;
+use crate::view::{Audience, Focus, View};
+
+fn main() -> ExitCode {
+    let result = match Cli::parse().command {
+        Command::Render {
+            file,
+            out,
+            gm,
+            px,
+            battle_px,
+        } => load(&file)
+            .and_then(|dungeon| render(&dungeon, &file, out, audience(gm), px, battle_px)),
+        Command::Check { file } => {
+            load(&file).map(|dungeon| println!("{}", summary(&file, &dungeon)))
+        }
+        Command::Ascii {
+            file,
+            room,
+            phase,
+            gm,
+        } => {
+            let phase = phase.map(|phase| phase.get() - 1);
+            load(&file).and_then(|dungeon| preview(&dungeon, room.as_deref(), phase, audience(gm)))
+        }
+        Command::Manual => {
+            print!("{}", mapmaker_format::manual::render(&cli::reference()));
+            Ok(())
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Reported) => ExitCode::FAILURE,
+        Err(Failure::Message(message)) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+enum Failure {
+    /// The problems were already printed, with line numbers.
+    Reported,
+    Message(String),
+}
+
+fn audience(gm: bool) -> Audience {
+    if gm { Audience::Gm } else { Audience::Players }
+}
+
+/// Reads, parses and lays out a file, printing its errors and warnings.
+fn load(file: &Path) -> Result<Dungeon, Failure> {
+    let source = std::fs::read_to_string(file)
+        .map_err(|error| Failure::Message(format!("{}: {error}", file.display())))?;
+    let dungeon = mapmaker_format::parse(&source)
+        .and_then(layout::lay_out)
+        .map_err(|errors| {
+            print_diagnostics(file, "error", &errors);
+            Failure::Reported
+        })?;
+    print_diagnostics(file, "warning", &dungeon.warnings);
+    Ok(dungeon)
+}
+
+fn print_diagnostics(file: &Path, kind: &str, diagnostics: &[Diagnostic]) {
+    for diagnostic in diagnostics {
+        eprintln!(
+            "{}:{}: {kind}: {}",
+            file.display(),
+            diagnostic.line,
+            diagnostic.message
+        );
+    }
+}
+
+fn summary(file: &Path, dungeon: &Dungeon) -> String {
+    let rooms = &dungeon.map.rooms;
+    let battle_maps: usize = rooms
+        .iter()
+        .filter(|room| room.has_battle_map())
+        .map(|room| room.phases.len().max(1))
+        .sum();
+    format!(
+        "{}: {} rooms, {} corridors, {} doors, {} battle maps, {} warnings",
+        file.display(),
+        rooms.len(),
+        dungeon.map.corridors.len(),
+        dungeon.doors.iter().filter(|door| !door.implicit).count(),
+        battle_maps,
+        dungeon.warnings.len()
+    )
+}
+
+fn render(
+    dungeon: &Dungeon,
+    file: &Path,
+    out: Option<PathBuf>,
+    audience: Audience,
+    px: u32,
+    battle_px: u32,
+) -> Result<(), Failure> {
+    let directory = out
+        .or_else(|| file.parent().map(Path::to_path_buf))
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| Failure::Message(format!("{}: {error}", directory.display())))?;
+    let stem = file
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("map");
+    let mut documents = vec![(format!("{stem}-overview.svg"), svg::overview(dungeon, px))];
+    for (room_index, room) in dungeon
+        .map
+        .rooms
+        .iter()
+        .enumerate()
+        .filter(|(_, room)| room.has_battle_map())
+    {
+        let base = format!("{stem}-{}", slug(&room.id));
+        if room.phases.is_empty() {
+            let focus = Focus {
+                room: room_index,
+                phase: None,
+            };
+            documents.push((
+                format!("{base}.svg"),
+                svg::battle_map(dungeon, focus, audience, battle_px),
+            ));
+        }
+        for (phase_index, phase) in room.phases.iter().enumerate() {
+            let focus = Focus {
+                room: room_index,
+                phase: Some(phase_index),
+            };
+            let name = format!("{base}-p{}-{}.svg", phase_index + 1, slug(&phase.name));
+            documents.push((name, svg::battle_map(dungeon, focus, audience, battle_px)));
+        }
+    }
+    for (name, document) in documents {
+        let path = directory.join(name);
+        ::svg::save(&path, &document)
+            .map_err(|error| Failure::Message(format!("{}: {error}", path.display())))?;
+        println!("{}", path.display());
+    }
+    Ok(())
+}
+
+fn preview(
+    dungeon: &Dungeon,
+    room: Option<&str>,
+    phase: Option<usize>,
+    audience: Audience,
+) -> Result<(), Failure> {
+    let view = match room {
+        None => View::overview(dungeon),
+        Some(id) => {
+            let room = dungeon
+                .room_index(id)
+                .ok_or_else(|| Failure::Message(format!("no room `{id}`")))?;
+            let phases = dungeon.map.rooms[room].phases.len();
+            if phase.is_some_and(|phase| phase >= phases) {
+                return Err(Failure::Message(format!("room {id} has {phases} phases")));
+            }
+            View::battle(dungeon, Focus { room, phase }, audience)
+        }
+    };
+    print!("{}", ascii::render(&view));
+    Ok(())
+}
+
+/// Lowercase letters and digits, with runs of anything else as one `-`.
+fn slug(text: &str) -> String {
+    let lowered = text.to_ascii_lowercase();
+    let words: Vec<&str> = lowered
+        .split(|char: char| !char.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join("-")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs() {
+        assert_eq!(slug("The Sluice Opens!"), "the-sluice-opens");
+        assert_eq!(slug("3a"), "3a");
+    }
+
+    #[test]
+    fn manual_examples_lay_out_without_warnings() {
+        for (from, code) in mapmaker_format::manual::examples() {
+            let map = mapmaker_format::parse(&code)
+                .unwrap_or_else(|errors| panic!("example for {from}: {errors:?}"));
+            let dungeon = layout::lay_out(map)
+                .unwrap_or_else(|errors| panic!("example for {from}: {errors:?}\n{code}"));
+            assert!(
+                dungeon.warnings.is_empty(),
+                "example for {from}: {:?}\n{code}",
+                dungeon.warnings
+            );
+        }
+    }
+
+    #[test]
+    fn manual_md_is_up_to_date() {
+        let on_disk =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/MANUAL.md")).unwrap();
+        assert!(
+            on_disk == mapmaker_format::manual::render(&cli::reference()),
+            "MANUAL.md is stale; run `cargo build`"
+        );
+    }
+
+    #[test]
+    fn example_dungeon_renders_cleanly() {
+        let source = include_str!("../examples/drowned-chapel.dungeon");
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.warnings.is_empty(), "{:?}", dungeon.warnings);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(overview.contains("The Drowned Chapel"));
+        let nave = dungeon.room_index("3").unwrap();
+        let focus = Focus {
+            room: nave,
+            phase: Some(0),
+        };
+        let players = svg::battle_map(&dungeon, focus, Audience::Players, 60).to_string();
+        let gm = svg::battle_map(&dungeon, focus, Audience::Gm, 60).to_string();
+        assert!(gm.contains("Pressure plate") && !players.contains("Pressure plate"));
+    }
+}
