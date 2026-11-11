@@ -25,10 +25,15 @@ To add a keyword or option:
 
 The tests fail if the manual, the examples, the allowed places or `MANUAL.md` fall out of step.
 
-## Before calling work done
+## Always, after every code change
+
+Run both, every time, before reporting back or committing:
 
 - `cargo fmt --all`
-- `cargo clippy --workspace --all-targets` with no warnings
+- `cargo clippy --workspace --all-targets`, which must finish with no warnings. Fix what it reports; don't silence it with `allow` unless there's a stated reason.
+
+## Before calling work done
+
 - `cargo test --workspace`
 - Run `render` on `examples/drowned-chapel.dungeon`, look at the SVGs, and check the `ascii` preview.
 

@@ -3,7 +3,7 @@ name = "mapmaker-format"
 version = "0.1.0"
 edition = "2024"
 description = "The .dungeon text format: types, parser and reference manual"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 
 [dependencies]
 strum = { version = "0.28", features = ["derive"] }

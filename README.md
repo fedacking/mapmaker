@@ -44,3 +44,7 @@ Run `check` and `ascii` after every edit. `check` reports errors with line numbe
 ## Roadmap and bugs
 
 Planned features are in [ROADMAP.md](ROADMAP.md). Report bugs in the issue tracker.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

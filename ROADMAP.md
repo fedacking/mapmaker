@@ -62,7 +62,8 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [ ] Machine-readable `check --json` output for editors and agents
 
 ### Project
-- [ ] License, CI (test + clippy + fmt), tagged releases
+- [x] License (MIT)
+- [ ] CI (test + clippy + fmt), tagged releases
 - [ ] Golden-file tests for SVG output
 - [ ] Publish to crates.io
 
