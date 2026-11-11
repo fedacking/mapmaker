@@ -21,8 +21,8 @@ pub enum Command {
     /// Writes NAME-overview.svg (the numbered map with its room key) and, for
     /// each room with a battle map, NAME-ROOM.svg or one NAME-ROOM-pN-PHASE.svg
     /// per phase. Battle maps are for players: traps, hidden features and
-    /// tokens, labels, and corridors behind secret doors are left off unless
-    /// --gm is given.
+    /// tokens, secret doors, labels other than `text`, and corridors behind
+    /// secret doors are left off unless --gm is given.
     Render {
         /// The .dungeon file.
         file: PathBuf,

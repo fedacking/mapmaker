@@ -8,7 +8,7 @@ use mapmaker_format::grid::{Point, Rect};
 use mapmaker_format::model::Feature;
 use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer};
 
-use crate::view::{View, token_rect};
+use crate::view::{RoomLabel, View, VisibleDoor, token_rect};
 
 /// What a square shows, and the legend entry for it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,7 +43,8 @@ pub fn render(view: &View) -> String {
         .map(|mark| format!("{} {}", mark.glyph, mark.meaning))
         .collect();
     let tokens: Vec<String> = view
-        .tokens()
+        .tokens
+        .iter()
         .map(|token| format!("{} at {}", token.id, token.at))
         .collect();
     let mut out: Vec<String> = rulers(view.area);
@@ -55,8 +56,9 @@ pub fn render(view: &View) -> String {
     out.join("\n") + "\n"
 }
 
-/// Every marked square. Later layers cover earlier ones: rock, floor,
-/// terrain, objects, doors, room numbers, tokens.
+/// Every marked square inside the view's area; both the grid and the legend
+/// come from these. Later layers cover earlier ones: rock, floor, terrain,
+/// objects, doors, room numbers, tokens.
 fn marks(view: &View) -> BTreeMap<Point, Mark> {
     let rock = view
         .floor
@@ -71,28 +73,11 @@ fn marks(view: &View) -> BTreeMap<Point, Mark> {
     let terrain =
         layer(view, FeatureLayer::Terrain).filter(|(square, _)| view.floor.contains_key(square));
     let objects = layer(view, FeatureLayer::Object);
-    let doors = view.doors().flat_map(|door| {
-        let mark = door_glyph(door.kind).map(|glyph| Mark::new(glyph, door.kind.as_ref()));
-        // Mark the square on the far side from the door's room (for most doors, the corridor).
-        let squares = door.edges().map(|edge| {
-            let [before, after] = edge.sides();
-            match door.room {
-                Some(room) if view.dungeon.rooms[room].squares.contains(&before) => after,
-                _ => before,
-            }
-        });
-        squares
-            .zip(std::iter::repeat_n(mark, door.width as usize))
-            .filter_map(|(square, mark)| Some((square, mark?)))
-    });
-    let labels = view
-        .focus
-        .is_none()
-        .then(|| room_labels(view))
-        .into_iter()
-        .flatten();
+    let doors = view.doors.iter().flat_map(door_marks);
+    let labels = view.room_labels.iter().flat_map(label_marks);
     let tokens = view
-        .tokens()
+        .tokens
+        .iter()
         .flat_map(|token| token_rect(token).squares())
         .map(|square| (square, Mark::new('@', "token")));
     rock.chain(floor_marks)
@@ -101,11 +86,13 @@ fn marks(view: &View) -> BTreeMap<Point, Mark> {
         .chain(doors)
         .chain(labels)
         .chain(tokens)
+        .filter(|(square, _)| view.area.contains(*square))
         .collect()
 }
 
-fn layer<'v>(view: &'v View, layer: FeatureLayer) -> impl Iterator<Item = (Point, Mark)> + 'v {
-    view.features()
+fn layer(view: &View, layer: FeatureLayer) -> impl Iterator<Item = (Point, Mark)> + '_ {
+    view.features
+        .iter()
         .filter(move |feature| feature.kind.layer() == layer)
         .flat_map(|feature| {
             let mark = feature_mark(feature);
@@ -117,18 +104,26 @@ fn layer<'v>(view: &'v View, layer: FeatureLayer) -> impl Iterator<Item = (Point
         })
 }
 
-/// Each room's id, written from its label square, with no legend entry.
-fn room_labels(view: &View) -> Vec<(Point, Mark)> {
-    view.dungeon
-        .rooms
-        .iter()
-        .zip(&view.dungeon.map.rooms)
-        .flat_map(|(placed, room)| {
-            room.id.chars().zip(0..).map(move |(glyph, offset)| {
-                (placed.label + Point::new(offset, 0), Mark::new(glyph, ""))
-            })
+/// A door's glyph on the square outside each of its edges. Archways have none.
+fn door_marks(door: &VisibleDoor) -> impl Iterator<Item = (Point, Mark)> + '_ {
+    let kind = door.placed.kind;
+    door_glyph(kind)
+        .map(|glyph| Mark::new(glyph, kind.as_ref()))
+        .into_iter()
+        .flat_map(|mark| {
+            door.outer_squares
+                .iter()
+                .map(move |square| (*square, mark.clone()))
         })
-        .collect()
+}
+
+/// A room's id, written from its label square, with no legend entry.
+fn label_marks(label: &RoomLabel) -> impl Iterator<Item = (Point, Mark)> + '_ {
+    label
+        .id
+        .chars()
+        .zip(0..)
+        .map(|(glyph, offset)| (label.square + Point::new(offset, 0), Mark::new(glyph, "")))
 }
 
 fn feature_mark(feature: &Feature) -> Mark {
@@ -203,6 +198,7 @@ fn digit(value: i32) -> char {
 mod tests {
     use super::*;
     use crate::layout::lay_out;
+    use crate::view::{Audience, Focus};
     use mapmaker_format::parse;
 
     #[test]
@@ -218,5 +214,18 @@ mod tests {
             text.contains("legend: # wall, . floor, L locked, O pillar"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn legend_lists_only_marks_in_the_grid() {
+        // Room 2's locked door marks the corridor square just right of room 1's area.
+        let source = "room 1 \"A\" 0,0 3x3 battle margin=1\nroom 2 \"B\" 3,0 1x3\nroom 3 \"C\" 8,0 3x3\ncorridor 2.east@1 -> 3.west@1\ndoor 2.east@1 locked\n";
+        let dungeon = lay_out(parse(source).unwrap()).unwrap();
+        let focus = Focus {
+            room: 0,
+            phase: None,
+        };
+        let text = render(&View::battle(&dungeon, focus, Audience::Gm));
+        assert!(text.ends_with("legend: # wall, . floor\n"), "{text}");
     }
 }

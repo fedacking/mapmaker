@@ -67,7 +67,7 @@ pub fn battle_map(
         ));
     }
     let (left, top) = (area.left() as f32, area.top() as f32);
-    let footer = battle_footer(&view, focus, left, area.bottom() as f32 + 0.9);
+    let footer = battle_footer(&view, left, area.bottom() as f32 + 0.9);
     let title_size =
         0.9f32.min((area.size.width as f32 + 0.5) / (title.chars().count() as f32 * 0.62));
     document(
@@ -215,17 +215,17 @@ fn map(view: &View, grid_colour: &str) -> Group {
         )
         .add(walls(view))
         .add(
-            view.features()
+            view.features
+                .iter()
                 .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
-                .fold(Group::new(), |group, feature| {
-                    group.add(object(feature, view.shows_hidden()))
-                }),
+                .fold(Group::new(), |group, feature| group.add(object(feature))),
         )
-        .add(view.doors().fold(Group::new(), |group, door| {
-            group.add(door_symbol(door, view.shows_hidden()))
+        .add(view.doors.iter().fold(Group::new(), |group, door| {
+            group.add(door_symbol(&door.placed))
         }))
         .add(
-            view.tokens()
+            view.tokens
+                .iter()
                 .fold(Group::new(), |group, token| group.add(token_disc(token))),
         )
         .set("clip-path", "url(#area)")
@@ -281,7 +281,8 @@ fn pebble(x: f32, y: f32, radius: f32) -> Circle {
 }
 
 fn terrain(view: &View) -> Group {
-    view.features()
+    view.features
+        .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Terrain)
         .fold(Group::new(), |group, feature| {
             let shape = Path::new().set("d", squares_path(&feature.shape.squares()));
@@ -338,7 +339,7 @@ fn walls(view: &View) -> Path {
         .set("fill", "none")
 }
 
-fn object(feature: &Feature, show_label: bool) -> Group {
+fn object(feature: &Feature) -> Group {
     let Some(bounds) = feature.shape.bounds() else {
         return Group::new();
     };
@@ -381,9 +382,7 @@ fn object(feature: &Feature, show_label: bool) -> Group {
     };
     let caption = match (&feature.label, feature.kind) {
         (Some(label), FeatureKind::Text) => Some(halo(text(label, cx, cy + 0.2, 0.55))),
-        (Some(label), _) if show_label => {
-            Some(halo(text(label, cx, bounds.bottom() as f32 + 0.38, 0.38)))
-        }
+        (Some(label), _) => Some(halo(text(label, cx, bounds.bottom() as f32 + 0.38, 0.38))),
         _ => None,
     };
     caption.into_iter().fold(drawing, |group, caption| {
@@ -525,7 +524,7 @@ fn stairs(feature: &Feature, bounds: Rect) -> Group {
 }
 
 /// A door drawn on its grid line. Openings (arches) are just the gap in the wall.
-fn door_symbol(door: &PlacedDoor, show_secret: bool) -> Group {
+fn door_symbol(door: &PlacedDoor) -> Group {
     let frame = DoorFrame::of(door);
     let length = door.width as f32;
     let (mid_x, mid_y) = frame.at(length / 2.0, 0.0);
@@ -555,13 +554,12 @@ fn door_symbol(door: &PlacedDoor, show_secret: bool) -> Group {
                 )
             })
         }
-        DoorKind::Secret if show_secret => Group::new().add(
+        DoorKind::Secret => Group::new().add(
             halo(text("S", mid_x, mid_y + 0.19, 0.55))
                 .set("text-anchor", "middle")
                 .set("font-weight", "bold")
                 .set("fill", "#b8322a"),
         ),
-        DoorKind::Secret => Group::new(),
     }
 }
 
@@ -638,28 +636,25 @@ fn token_disc(token: &Token) -> Group {
 }
 
 fn room_numbers(view: &View) -> Group {
-    view.dungeon.rooms.iter().zip(&view.dungeon.map.rooms).fold(
-        Group::new(),
-        |group, (placed, room)| {
-            let (x, y) = (placed.label.x as f32 + 0.5, placed.label.y as f32 + 0.5);
-            let radius = 0.5 + 0.12 * room.id.chars().count().saturating_sub(1) as f32;
-            group
-                .add(
-                    Circle::new()
-                        .set("cx", x)
-                        .set("cy", y)
-                        .set("r", radius)
-                        .set("fill", FLOOR)
-                        .set("stroke", INK)
-                        .set("stroke-width", 0.08),
-                )
-                .add(
-                    text(&room.id, x, y + 0.2, 0.58)
-                        .set("text-anchor", "middle")
-                        .set("font-weight", "bold"),
-                )
-        },
-    )
+    view.room_labels.iter().fold(Group::new(), |group, label| {
+        let (x, y) = (label.square.x as f32 + 0.5, label.square.y as f32 + 0.5);
+        let radius = 0.5 + 0.12 * label.id.chars().count().saturating_sub(1) as f32;
+        group
+            .add(
+                Circle::new()
+                    .set("cx", x)
+                    .set("cy", y)
+                    .set("r", radius)
+                    .set("fill", FLOOR)
+                    .set("stroke", INK)
+                    .set("stroke-width", 0.08),
+            )
+            .add(
+                text(&label.id, x, y + 0.2, 0.58)
+                    .set("text-anchor", "middle")
+                    .set("font-weight", "bold"),
+            )
+    })
 }
 
 const KEY_WIDTH: f32 = 18.0;
@@ -734,31 +729,23 @@ fn coordinates(area: Rect) -> Group {
 }
 
 /// The token legend, and the phase's notes for GMs. Returns the y below it.
-fn battle_footer(view: &View, focus: Focus, left: f32, top: f32) -> (Group, f32) {
+fn battle_footer(view: &View, left: f32, top: f32) -> (Group, f32) {
     let characters_per_line = (view.area.size.width as f32 / 0.25) as usize;
     let legend: Vec<String> = view
-        .tokens()
+        .tokens
+        .iter()
         .map(|token| match &token.name {
             Some(name) => format!("{} {}", token.id, name),
             None => token.id.clone(),
         })
         .collect();
-    let phase_notes = focus
-        .phase
-        .filter(|_| view.shows_hidden())
-        .map(|phase| {
-            view.dungeon.map.rooms[focus.room].phases[phase]
-                .contents
-                .notes
-                .clone()
-        })
-        .unwrap_or_default();
     let legend_lines = if legend.is_empty() {
         Vec::new()
     } else {
         wrap(&legend.join("  ·  "), characters_per_line)
     };
-    let note_lines = phase_notes
+    let note_lines = view
+        .phase_notes
         .iter()
         .flat_map(|note| wrap(note, characters_per_line));
     let mut y = top;

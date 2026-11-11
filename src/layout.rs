@@ -92,7 +92,7 @@ pub struct PlacedCorridor {
     pub line: usize,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PlacedDoor {
     /// The first edge's start corner; the door covers `width` edges from here.
     pub start: Point,

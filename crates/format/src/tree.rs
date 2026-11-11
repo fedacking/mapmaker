@@ -5,28 +5,28 @@
 use crate::Diagnostic;
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Word<'src> {
-    Bare(&'src str),
+pub enum Word {
+    Bare(String),
     Quoted(String),
 }
 
 #[derive(Debug)]
-pub struct Line<'src> {
+pub struct Line {
     pub number: usize,
     /// Never empty.
-    pub words: Vec<Word<'src>>,
+    pub words: Vec<Word>,
     /// `|` rows indented under this line, without the `|`.
-    pub rows: Vec<&'src str>,
-    pub children: Vec<Line<'src>>,
+    pub rows: Vec<String>,
+    pub children: Vec<Line>,
 }
 
 /// A line before nesting: its indentation and contents.
-struct Flat<'src> {
+struct Flat {
     indent: usize,
-    line: Line<'src>,
+    line: Line,
 }
 
-pub fn build(source: &str) -> Result<Vec<Line<'_>>, Vec<Diagnostic>> {
+pub fn build(source: &str) -> Result<Vec<Line>, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut flat: Vec<Flat> = Vec::new();
     for (number, text) in (1..).zip(source.lines()) {
@@ -43,11 +43,7 @@ pub fn build(source: &str) -> Result<Vec<Line<'_>>, Vec<Diagnostic>> {
     }
 }
 
-fn add_line<'src>(
-    flat: &mut Vec<Flat<'src>>,
-    number: usize,
-    text: &'src str,
-) -> Result<(), Diagnostic> {
+fn add_line(flat: &mut Vec<Flat>, number: usize, text: &str) -> Result<(), Diagnostic> {
     let content = text.trim_start_matches(' ');
     let indent = text.len() - content.len();
     if content.starts_with('\t') {
@@ -65,7 +61,7 @@ fn add_line<'src>(
                     "a `|` row must be indented under a `room ... cells X,Y` line",
                 )
             })?;
-        parent.line.rows.push(row.trim_end());
+        parent.line.rows.push(row.trim_end().to_string());
         return Ok(());
     }
     let words = split_words(content).map_err(|message| Diagnostic::new(number, message))?;
@@ -85,10 +81,10 @@ fn add_line<'src>(
 
 /// Gathers consecutive lines at the first line's indentation, with deeper
 /// lines nested under them, stopping at a shallower line.
-fn nest<'src>(
-    lines: &mut std::iter::Peekable<impl Iterator<Item = Flat<'src>>>,
+fn nest(
+    lines: &mut std::iter::Peekable<impl Iterator<Item = Flat>>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Vec<Line<'src>> {
+) -> Vec<Line> {
     let Some(level) = lines.peek().map(|first| first.indent) else {
         return Vec::new();
     };
@@ -113,7 +109,7 @@ fn nest<'src>(
 
 /// Splits on spaces, keeping quoted text together and stopping at a `#`
 /// that starts a word.
-fn split_words(text: &str) -> Result<Vec<Word<'_>>, String> {
+fn split_words(text: &str) -> Result<Vec<Word>, String> {
     let mut words = Vec::new();
     let mut rest = text.trim_start();
     while !rest.is_empty() && !rest.starts_with('#') {
@@ -123,7 +119,7 @@ fn split_words(text: &str) -> Result<Vec<Word<'_>>, String> {
             rest = remaining;
         } else {
             let end = rest.find([' ', '"']).unwrap_or(rest.len());
-            words.push(Word::Bare(&rest[..end]));
+            words.push(Word::Bare(rest[..end].to_string()));
             rest = &rest[end..];
         }
         rest = rest.trim_start();

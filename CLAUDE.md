@@ -61,7 +61,7 @@ Run both, every time, before reporting back or committing:
 
 **Pass what a function works on.** A renderer takes the `View` it draws, not a room index that it then has to resolve. A function takes the data it needs, not a context it digs through.
 
-**Prefer owned data.** This is a short-lived program. Structs own their data. Borrowing structs with lifetimes are only for short views over owned data, like `View<'a>`.
+**Structs own their data.** This is a short-lived program: clone data into a struct rather than threading lifetimes through it. Borrowing in function parameters, and in iterators returned from them, is fine.
 
 **No inline closures standing in for functions.** Short lambdas passed to iterator adapters are fine. A `let helper = |...| { ... }` that is called in several places should be a named function or method.
 

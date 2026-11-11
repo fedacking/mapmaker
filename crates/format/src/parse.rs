@@ -36,7 +36,7 @@ enum Head {
 
 fn head(line: &Line) -> Result<Head, Diagnostic> {
     let word = match &line.words[0] {
-        Word::Bare(word) => *word,
+        Word::Bare(word) => word.as_str(),
         Word::Quoted(text) => {
             return Err(Diagnostic::new(
                 line.number,
@@ -108,7 +108,7 @@ fn room(
     args: &mut Args,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Room, Diagnostic> {
-    let id = args.bare("the room id")?.to_string();
+    let id = args.bare("the room id")?;
     if id.contains(['.', '@', ',']) {
         return Err(args.error(format!("room id `{id}` may not contain `.`, `@` or `,`")));
     }
@@ -295,7 +295,7 @@ fn feature(kind: FeatureKind, args: &mut Args) -> Result<Feature, Diagnostic> {
 }
 
 fn token(args: &mut Args) -> Result<Token, Diagnostic> {
-    let id = args.bare("the token id")?.to_string();
+    let id = args.bare("the token id")?;
     let at = args.value("the token's square")?;
     let name = args.optional_text();
     let flags = args.options::<TokenFlag>(&[])?.flags;
@@ -427,18 +427,18 @@ impl<F> Options<F> {
 }
 
 /// Reads one line's words in order. Every error carries the line number.
-struct Args<'line, 'src> {
+struct Args {
     line: usize,
-    words: &'line [Word<'src>],
+    words: Vec<Word>,
     /// Index of the next unread word; the keyword is word 0.
     next: usize,
 }
 
-impl<'line, 'src> Args<'line, 'src> {
-    fn new(line: &'line Line<'src>) -> Self {
+impl Args {
+    fn new(line: &Line) -> Self {
         Args {
             line: line.number,
-            words: &line.words,
+            words: line.words.clone(),
             next: 1,
         }
     }
@@ -447,16 +447,16 @@ impl<'line, 'src> Args<'line, 'src> {
         Diagnostic::new(self.line, message)
     }
 
-    fn peek_bare(&self) -> Option<&'src str> {
+    fn peek_bare(&self) -> Option<&str> {
         match self.words.get(self.next) {
             Some(Word::Bare(word)) => Some(word),
             _ => None,
         }
     }
 
-    fn bare(&mut self, what: &str) -> Result<&'src str, Diagnostic> {
+    fn bare(&mut self, what: &str) -> Result<String, Diagnostic> {
         let word = match self.words.get(self.next) {
-            Some(Word::Bare(word)) => *word,
+            Some(Word::Bare(word)) => word.clone(),
             Some(Word::Quoted(text)) => {
                 return Err(self.error(format!("expected {what}, found \"{text}\"")));
             }
@@ -526,7 +526,7 @@ impl<'line, 'src> Args<'line, 'src> {
             flags: Vec::new(),
             settings: Vec::new(),
         };
-        while let Some(word) = self.peek_bare() {
+        while let Some(word) = self.peek_bare().map(str::to_string) {
             self.next += 1;
             if let Some((name, value)) = word.split_once('=') {
                 let setting = name
