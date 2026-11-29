@@ -1075,4 +1075,17 @@ mod tests {
         let caption = terrain_caption(void).unwrap().to_string();
         assert!(caption.contains("y=\"1.65\""), "{caption}");
     }
+
+    #[test]
+    fn collapse_hides_the_edges_of_terrain_beneath_it() {
+        let source = "room 1 \"R\" 0,0 6x6\n  void 0,0 3x4\n  collapsed 2,0 2x4\n";
+        let dungeon = crate::layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let svg = overview(&dungeon, 40).to_string();
+        let void_edge = svg.find("stroke-dasharray").expect("void edge drawn");
+        let collapse_fill = svg.find("#a59b8a").expect("collapse drawn");
+        assert!(
+            void_edge < collapse_fill,
+            "the void's dashed edge is drawn over the collapse:\n{svg}"
+        );
+    }
 }

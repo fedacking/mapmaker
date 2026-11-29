@@ -287,6 +287,15 @@ mod tests {
     }
 
     #[test]
+    fn the_key_lists_no_battle_map_for_a_closed_room() {
+        let source = "room 1 \"Hall\" 0,0 6x6\nroom 9 \"Counting House\" -10,10 8x8 battle\n  collapsed all\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.rooms[1].closed);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(!overview.contains("Battle map"), "{overview}");
+    }
+
+    #[test]
     fn townhouse_renders_cleanly() {
         let source = include_str!("../examples/townhouse.dungeon");
         let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();

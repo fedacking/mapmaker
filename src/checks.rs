@@ -267,6 +267,15 @@ mod tests {
     }
 
     #[test]
+    fn warns_when_a_phase_collapse_buries_a_room_token() {
+        // The phase map draws the room's tokens too, so a phase's collapse can bury them.
+        let found = warnings(
+            "room 1 \"A\" 0,0 4x4\n  token G1 1,1\n  phase \"Cave-in\"\n    collapsed all\n",
+        );
+        assert_eq!(found, ["token G1 stands in collapsed space (square 1,1)"]);
+    }
+
+    #[test]
     fn doors_and_corridors_into_collapse_are_fine() {
         let found = warnings(
             "room 1 \"A\" 0,0 4x4\n  door east@1\nroom 2 \"B\" 4,0 4x4\n  collapsed all\nroom 3 \"C\" 12,0 4x4\ncorridor 2.east@2 -> 3.west@2\ncollapsed 8,2 4x1\n",

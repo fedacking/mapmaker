@@ -820,6 +820,20 @@ mod tests {
         assert!(!void.contains(&room.label), "{:?}", room.label);
     }
 
+    #[test]
+    fn the_room_number_stays_off_top_level_collapse() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 4x4\ncollapsed 0,0 4x3\n");
+        let room = &dungeon.rooms[0];
+        let collapse = Rect::new(
+            Point::new(0, 0),
+            Size {
+                width: 4,
+                height: 3,
+            },
+        );
+        assert!(!collapse.contains(room.label), "{:?}", room.label);
+    }
+
     fn closed(source: &str) -> bool {
         dungeon(source).rooms[0].closed
     }
