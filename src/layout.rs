@@ -370,8 +370,10 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 }
 
 /// The floor square nearest the room's centre that is clear of objects, their
-/// labels and terrain that keeps the number off, preferring squares off the
-/// room's edge (where doors go).
+/// labels, terrain captions and terrain that `keeps_number_off`, preferring
+/// squares off the room's edge (where doors go). When no square is clear, as
+/// in a room whose whole floor is `void`, the number still goes on the
+/// nearest square: the GM needs it, and there is nowhere else to put it.
 fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
     let blocked = number_blockers(contents);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
@@ -398,7 +400,8 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
 }
 
 /// Squares the room's number should stay off: objects and the row their
-/// caption is written in, and terrain that `keeps_number_off`.
+/// caption is written in, the squares a terrain caption covers, and terrain
+/// that `keeps_number_off`.
 fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
     let objects = contents
         .features
@@ -414,18 +417,27 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
                 .chain(label_row)
                 .flat_map(|rect| rect.squares())
         });
+    let terrain_captions = contents
+        .features
+        .iter()
+        .filter_map(|feature| {
+            let row = terrain_caption_row(feature)?;
+            Some(text_area(row, feature.label.as_deref()?))
+        })
+        .flat_map(|rect| rect.squares());
     let terrain = contents
         .features
         .iter()
         .filter(|feature| keeps_number_off(feature.kind))
         .flat_map(|feature| feature.shape.squares());
-    objects.chain(terrain).collect()
+    objects.chain(terrain_captions).chain(terrain).collect()
 }
 
 /// Terrain the room's number is not put on, because a number there would
 /// read as standing in it: a `void` is a drop, and `collapsed` space is out of
 /// play. `pit` is left out so that existing maps keep their numbers where
-/// they are.
+/// they are. This is a preference, not a rule: in a room with no other floor,
+/// `default_label` puts the number on the void anyway.
 fn keeps_number_off(kind: FeatureKind) -> bool {
     matches!(kind, FeatureKind::Void | FeatureKind::Collapsed)
 }
@@ -436,10 +448,38 @@ const CAPTION_SQUARES_PER_CHARACTER: f32 = 0.2;
 
 /// The row under an object where its caption is written, as wide as the text.
 fn caption_area(object: Rect, caption: &str) -> Rect {
+    let row_under = Rect::new(
+        Point::new(object.left(), object.bottom()),
+        Size {
+            width: object.size.width,
+            height: 1,
+        },
+    );
+    text_area(row_under, caption)
+}
+
+/// Where a terrain feature's caption is written, if it has one: the lowest
+/// row that has squares of its shape, from the leftmost to the rightmost of
+/// those squares. The caption is centred on this span, so it sits on the
+/// terrain even where the shape's bounding box reaches further (a `cells`
+/// room's rock rows). The SVG writes the caption here and the room number
+/// keeps off it.
+pub fn terrain_caption_row(feature: &Feature) -> Option<Rect> {
+    if feature.kind.layer() != FeatureLayer::Terrain || feature.label.is_none() {
+        return None;
+    }
+    let squares = feature.shape.squares();
+    let last_row = squares.iter().map(|square| square.y).max()?;
+    Rect::around(squares.into_iter().filter(|square| square.y == last_row))
+}
+
+/// The squares a caption centred on `row` covers: the row, widened to the
+/// text where the text is longer.
+fn text_area(row: Rect, caption: &str) -> Rect {
     let text_width = (caption.chars().count() as f32 * CAPTION_SQUARES_PER_CHARACTER).ceil() as i32;
-    let width = text_width.max(object.size.width);
-    let left = object.left() + (object.size.width - width).div_euclid(2);
-    Rect::new(Point::new(left, object.bottom()), Size { width, height: 1 })
+    let width = text_width.max(row.size.width);
+    let left = row.left() + (row.size.width - width).div_euclid(2);
+    Rect::new(Point::new(left, row.top()), Size { width, height: 1 })
 }
 
 fn squared_length(offset: Point) -> i32 {
@@ -726,6 +766,10 @@ mod tests {
         lay_out(parse(source).unwrap()).unwrap()
     }
 
+    fn feature_squares(feature: &Feature) -> BTreeSet<Point> {
+        feature.shape.squares().into_iter().collect()
+    }
+
     #[test]
     fn corridor_between_rooms_gets_openings() {
         let dungeon =
@@ -762,9 +806,8 @@ mod tests {
         let dungeon =
             dungeon("room 1 \"A\" circle 10,10 r3\n  water all\n  phase \"P\"\n    mud all\n");
         let room = &dungeon.rooms[0];
-        let squares = |feature: &Feature| feature.shape.squares().into_iter().collect();
-        let base: BTreeSet<Point> = squares(&room.contents.features[0]);
-        let phase: BTreeSet<Point> = squares(&room.phases[0].contents.features[0]);
+        let base = feature_squares(&room.contents.features[0]);
+        let phase = feature_squares(&room.phases[0].contents.features[0]);
         assert_eq!(base, room.squares);
         assert_eq!(phase, room.squares);
     }
@@ -790,6 +833,25 @@ mod tests {
             "room 1 \"A\" 0,0 4x4\n  phase \"Cave-in\"\n    collapsed all\n"
         ));
         assert!(!closed("room 1 \"A\" 0,0 4x4\n"));
+    }
+
+    #[test]
+    fn the_room_number_stays_off_a_terrain_caption() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 6x4\n  water 0,0 6x2 \"Pool\"\n");
+        let room = &dungeon.rooms[0];
+        let water = room.contents.features[0].shape.bounds().unwrap();
+        let caption_row = water.bottom() - 1;
+        assert_ne!(room.label.y, caption_row, "{:?}", room.label);
+    }
+
+    /// A room with no floor but void falls back to the nearest square: the
+    /// GM still needs the number.
+    #[test]
+    fn a_room_that_is_all_void_still_gets_its_number() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 3x3\n  void all\n");
+        let room = &dungeon.rooms[0];
+        assert!(room.squares.contains(&room.label), "{:?}", room.label);
+        assert_eq!(room.label, Point::new(1, 1));
     }
 
     #[test]

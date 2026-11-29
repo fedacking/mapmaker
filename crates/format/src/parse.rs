@@ -4,7 +4,7 @@
 
 use std::str::FromStr;
 
-use strum::VariantNames;
+use strum::{IntoEnumIterator, VariantNames};
 
 use crate::Diagnostic;
 use crate::grid::{Point, Radius, Rect, Size};
@@ -108,12 +108,7 @@ fn top_level(
 }
 
 fn outside(args: &mut Args) -> Result<Outside, Diagnostic> {
-    let shape = shape(args)?;
-    match shape {
-        Shape::Cells { .. } => return Err(args.error("`cells` is only for rooms")),
-        Shape::WholeRoom => return Err(args.error(WHOLE_ROOM_OUTSIDE_A_ROOM)),
-        _ => {}
-    }
+    let shape = shape(args, ShapeUse::Outside)?;
     Ok(Outside {
         shape,
         line: args.line,
@@ -130,10 +125,7 @@ fn room(
         return Err(args.error(format!("room id `{id}` may not contain `.`, `@` or `,`")));
     }
     let name = args.text("the room name")?;
-    let mut shape = shape(args)?;
-    if shape == Shape::WholeRoom {
-        return Err(args.error("`all` is for terrain inside a room, not a room's shape"));
-    }
+    let mut shape = shape(args, ShapeUse::Room)?;
     let options = args.options::<RoomFlag>(&[Setting::Margin])?;
     args.finish()?;
     if let Shape::Cells { rows, .. } = &mut shape {
@@ -259,8 +251,60 @@ fn cell_row(line: usize, text: &str) -> Result<Vec<CellChar>, Diagnostic> {
         .collect()
 }
 
-fn shape(args: &mut Args) -> Result<Shape, Diagnostic> {
-    match args.optional::<ShapeKeyword>() {
+/// What a line uses its shape for. Each use takes only some shape keywords;
+/// `refusal` is the one rule for which, and both the list `shape` offers when
+/// a line has no shape and the errors for keywords a use turns down come
+/// from it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShapeUse {
+    /// An `outside` area.
+    Outside,
+    /// A room's floor.
+    Room,
+    /// A feature of this layer, at this place.
+    Feature { layer: FeatureLayer, place: Place },
+}
+
+impl ShapeUse {
+    /// Why this use turns down `keyword`; `None` if it takes it.
+    fn refusal(self, keyword: ShapeKeyword) -> Option<&'static str> {
+        match (keyword, self) {
+            (ShapeKeyword::Circle | ShapeKeyword::Poly, _) => None,
+            (ShapeKeyword::Cells, ShapeUse::Room) => None,
+            (ShapeKeyword::Cells, _) => Some("`cells` is only for rooms"),
+            (ShapeKeyword::All, ShapeUse::Room) => {
+                Some("`all` is for terrain inside a room, not a room's shape")
+            }
+            (ShapeKeyword::All, ShapeUse::Outside)
+            | (
+                ShapeKeyword::All,
+                ShapeUse::Feature {
+                    place: Place::Top, ..
+                },
+            ) => Some("`all` means the whole room, so it only works inside a room"),
+            (
+                ShapeKeyword::All,
+                ShapeUse::Feature {
+                    layer: FeatureLayer::Terrain,
+                    ..
+                },
+            ) => None,
+            (ShapeKeyword::All, ShapeUse::Feature { .. }) => Some("`all` is for terrain only"),
+        }
+    }
+
+    /// The shape keywords this use takes.
+    fn keywords(self) -> impl Iterator<Item = ShapeKeyword> {
+        ShapeKeyword::iter().filter(move |keyword| self.refusal(*keyword).is_none())
+    }
+}
+
+fn shape(args: &mut Args, shape_use: ShapeUse) -> Result<Shape, Diagnostic> {
+    let keyword = args.optional::<ShapeKeyword>();
+    if let Some(refusal) = keyword.and_then(|keyword| shape_use.refusal(keyword)) {
+        return Err(args.error(refusal));
+    }
+    match keyword {
         Some(ShapeKeyword::Circle) => {
             let center = args.value("the circle's centre")?;
             let Radius(radius) = args.value("the radius")?;
@@ -279,7 +323,7 @@ fn shape(args: &mut Args) -> Result<Shape, Diagnostic> {
         }),
         Some(ShapeKeyword::All) => Ok(Shape::WholeRoom),
         None => {
-            let origin = args.value(&shape_choices())?;
+            let origin = args.value(&shape_choices(shape_use))?;
             let size = args.optional().unwrap_or(Size {
                 width: 1,
                 height: 1,
@@ -289,31 +333,19 @@ fn shape(args: &mut Args) -> Result<Shape, Diagnostic> {
     }
 }
 
-/// What `shape` asks for when a line has none: the plain forms, then every
-/// shape keyword.
-fn shape_choices() -> String {
-    let keywords: Vec<String> = ShapeKeyword::VARIANTS
-        .iter()
-        .map(|keyword| format!("`{keyword}`"))
+/// What `shape` asks for when a line has none: the plain forms, then the
+/// shape keywords this use takes.
+fn shape_choices(shape_use: ShapeUse) -> String {
+    let keywords: Vec<String> = shape_use
+        .keywords()
+        .map(|keyword| format!("`{}`", keyword.as_ref()))
         .collect();
     format!("a shape (`X,Y`, `X,Y WxH`, {})", keywords.join(", "))
 }
 
-const WHOLE_ROOM_OUTSIDE_A_ROOM: &str =
-    "`all` means the whole room, so it only works inside a room";
-
 fn feature(kind: FeatureKind, args: &mut Args, place: Place) -> Result<Feature, Diagnostic> {
-    let shape = shape(args)?;
-    match shape {
-        Shape::Cells { .. } => return Err(args.error("`cells` is only for rooms")),
-        Shape::WholeRoom if place == Place::Top => {
-            return Err(args.error(WHOLE_ROOM_OUTSIDE_A_ROOM));
-        }
-        Shape::WholeRoom if kind.layer() != FeatureLayer::Terrain => {
-            return Err(args.error("`all` is for terrain only"));
-        }
-        _ => {}
-    }
+    let layer = kind.layer();
+    let shape = shape(args, ShapeUse::Feature { layer, place })?;
     let label = args.optional_text();
     if kind == FeatureKind::Text && label.is_none() {
         return Err(args.error("`text` needs a \"LABEL\""));
@@ -731,10 +763,24 @@ corridor 1.east@2 -> 2.west@1 width=2
     }
 
     #[test]
-    fn a_missing_shape_lists_every_shape_keyword() {
-        let errors = parse("water\n").unwrap_err();
-        let expected = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`, `cells`, `all`)";
-        assert!(errors[0].message.contains(expected), "{errors:?}");
+    fn a_missing_shape_lists_the_shape_keywords_the_line_takes() {
+        let errors = parse("water\nroom 1 \"A\"\n").unwrap_err();
+        let top = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`)";
+        let room = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`, `cells`)";
+        assert!(errors[0].message.contains(top), "{errors:?}");
+        assert!(errors[1].message.contains(room), "{errors:?}");
+        let errors = parse("room 1 \"A\" 0,0 4x4\n  water\n").unwrap_err();
+        let terrain_in_room = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`, `all`)";
+        assert!(errors[0].message.contains(terrain_in_room), "{errors:?}");
+    }
+
+    #[test]
+    fn a_missing_outside_shape_offers_only_shapes_outside_accepts() {
+        let errors = parse("outside\n").unwrap_err();
+        let message = &errors[0].message;
+        assert!(message.contains("a shape"), "{errors:?}");
+        assert!(!message.contains("`all`"), "{errors:?}");
+        assert!(!message.contains("`cells`"), "{errors:?}");
     }
 
     #[test]

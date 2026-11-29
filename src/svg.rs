@@ -13,7 +13,7 @@ use svg::node::element::{
     Circle, ClipPath, Definitions, Group, Line, Path, Pattern, Rectangle, Text,
 };
 
-use crate::layout::{Dungeon, Edge, PlacedDoor, Surface};
+use crate::layout::{Dungeon, Edge, PlacedDoor, Surface, terrain_caption_row};
 use crate::view::{Audience, Focus, View};
 
 const PAPER: &str = "#f3eee1";
@@ -486,17 +486,15 @@ fn edge_path(edges: &[Edge], stroke: &EdgeStroke) -> Path {
     }
 }
 
-/// A terrain feature's label, written in its last row. Players never see
-/// one: the view strips labels other than `text` from their maps.
+/// A terrain feature's label, written centred on its `terrain_caption_row`.
+/// Players never see one: the view strips labels other than `text` from
+/// their maps.
 fn terrain_caption(feature: &Feature) -> Option<Text> {
-    if feature.kind.layer() != FeatureLayer::Terrain {
-        return None;
-    }
+    let row = terrain_caption_row(feature)?;
     let label = feature.label.as_deref()?;
-    let bounds = feature.shape.bounds()?;
-    let (cx, _) = centre(bounds);
+    let (cx, _) = centre(row);
     Some(
-        halo(text(label, cx, bounds.bottom() as f32 - 0.35, 0.38))
+        halo(text(label, cx, row.bottom() as f32 - 0.35, 0.38))
             .set("text-anchor", "middle")
             .set("font-style", "italic"),
     )
@@ -1056,5 +1054,25 @@ mod tests {
             (Point::new(2, 0), Point::new(2, 1)),
         ];
         assert_eq!(runs, expected);
+    }
+
+    /// A caption on `all` terrain in a `cells` room sits in the lowest row
+    /// that has squares, not in the rock rows below it.
+    #[test]
+    fn caption_on_all_terrain_sits_in_the_last_row_with_squares() {
+        let source = "room 1 \"Pit\" cells 0,0 battle\n  |#....#\n  |#....#\n  |######\n  void all \"drop\"\n";
+        let dungeon = crate::layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let focus = Focus {
+            room: 0,
+            phase: None,
+        };
+        let view = View::battle(&dungeon, focus, Audience::Gm);
+        let void = view
+            .features
+            .iter()
+            .find(|feature| feature.kind == FeatureKind::Void)
+            .unwrap();
+        let caption = terrain_caption(void).unwrap().to_string();
+        assert!(caption.contains("y=\"1.65\""), "{caption}");
     }
 }
