@@ -201,11 +201,12 @@ fn wall_runs<'e>(edges: impl IntoIterator<Item = &'e Edge>) -> Vec<(Point, Point
         .collect()
 }
 
-/// The dungeon itself: floor, terrain, grid, terrain drawn over the grid,
-/// terrain edges, walls, terrain captions, objects, doors and tokens, clipped
-/// to the view's area. Terrain, its edges and its captions go straight into
-/// their groups, so a map without the newer kinds draws exactly what it did
-/// before they existed.
+/// The dungeon itself: floor, terrain, grid, the edges of that terrain,
+/// terrain drawn over the grid and its edges, walls, terrain captions,
+/// objects, doors and tokens, clipped to the view's area. Terrain over the
+/// grid hides what is beneath it, edges included. Terrain, its edges and its
+/// captions go straight into their groups, so a map without the newer kinds
+/// draws exactly what it did before they existed.
 fn map(view: &View, grid_colour: &str) -> Group {
     let rock = Group::new()
         .add(definitions(view))
@@ -213,8 +214,9 @@ fn map(view: &View, grid_colour: &str) -> Group {
     let on_floor = terrain(view, false)
         .into_iter()
         .chain([grid(view.area, grid_colour)])
+        .chain(terrain_edges(view, false))
         .chain(terrain(view, true))
-        .chain(terrain_edges(view))
+        .chain(terrain_edges(view, true))
         .fold(Group::new(), |group, path| group.add(path));
     let walled = surfaces(view)
         .into_iter()
@@ -395,24 +397,58 @@ enum TerrainEdge {
     Solid,
 }
 
+/// The style most terrain has: a flat fill under the grid, with no pattern and
+/// no edge. Each kind's style starts from it.
+const PLAIN_TERRAIN: TerrainStyle = TerrainStyle {
+    fill: "#dddddd",
+    pattern: None,
+    edge: TerrainEdge::None,
+    over_grid: false,
+};
+
 fn terrain_style(kind: FeatureKind) -> TerrainStyle {
-    let (fill, pattern, edge, over_grid) = match kind {
-        FeatureKind::Water => ("#b9d9e6", None, TerrainEdge::None, false),
-        FeatureKind::Deep => ("#7fb0cc", None, TerrainEdge::None, false),
-        FeatureKind::Rubble => ("#e7e0d0", Some("url(#rubble)"), TerrainEdge::None, false),
-        FeatureKind::Pit => ("#2e2b28", None, TerrainEdge::None, false),
-        FeatureKind::Void => ("#cbd3d9", None, TerrainEdge::Dashed, false),
-        FeatureKind::Collapsed => ("#a59b8a", Some("url(#collapsed)"), TerrainEdge::Solid, true),
-        FeatureKind::Lava => ("#e2763d", None, TerrainEdge::None, false),
-        FeatureKind::Mud => ("#b39672", None, TerrainEdge::None, false),
-        FeatureKind::Ice => ("#e3f1f6", None, TerrainEdge::None, false),
-        _ => ("#dddddd", None, TerrainEdge::None, false),
-    };
-    TerrainStyle {
-        fill,
-        pattern,
-        edge,
-        over_grid,
+    match kind {
+        FeatureKind::Water => TerrainStyle {
+            fill: "#b9d9e6",
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Deep => TerrainStyle {
+            fill: "#7fb0cc",
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Rubble => TerrainStyle {
+            fill: "#e7e0d0",
+            pattern: Some("url(#rubble)"),
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Pit => TerrainStyle {
+            fill: "#2e2b28",
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Void => TerrainStyle {
+            fill: "#cbd3d9",
+            edge: TerrainEdge::Dashed,
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Collapsed => TerrainStyle {
+            fill: "#a59b8a",
+            pattern: Some("url(#collapsed)"),
+            edge: TerrainEdge::Solid,
+            over_grid: true,
+        },
+        FeatureKind::Lava => TerrainStyle {
+            fill: "#e2763d",
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Mud => TerrainStyle {
+            fill: "#b39672",
+            ..PLAIN_TERRAIN
+        },
+        FeatureKind::Ice => TerrainStyle {
+            fill: "#e3f1f6",
+            ..PLAIN_TERRAIN
+        },
+        _ => PLAIN_TERRAIN,
     }
 }
 
@@ -439,9 +475,11 @@ fn edge_stroke(edge: TerrainEdge) -> Option<EdgeStroke> {
 }
 
 /// One outline per terrain kind that has an edge and is on the map, around
-/// all of that kind's squares together, so touching areas share one outline.
-fn terrain_edges(view: &View) -> Vec<Path> {
+/// all of that kind's squares together, so touching areas share one outline:
+/// for the kinds drawn under the grid, or for those drawn over it.
+fn terrain_edges(view: &View, over_grid: bool) -> Vec<Path> {
     FeatureKind::iter()
+        .filter(|kind| terrain_style(*kind).over_grid == over_grid)
         .filter_map(|kind| {
             let stroke = edge_stroke(terrain_style(kind).edge)?;
             let squares: BTreeSet<Point> = view
@@ -867,14 +905,18 @@ fn room_key(dungeon: &Dungeon, left: f32, top: f32) -> (Group, f32) {
         }
         y += 0.3;
     }
-    let (closed, open): (Vec<_>, Vec<_>) = dungeon
-        .map
-        .rooms
-        .iter()
-        .zip(&dungeon.rooms)
-        .partition(|(_, placed)| placed.closed);
-    for (room, _) in open {
-        y = room_entry(&mut lines, room, INK, left, y);
+    let (closed, open): (Vec<_>, Vec<_>) =
+        (0..dungeon.rooms.len()).partition(|room| dungeon.rooms[*room].closed);
+    for room in open {
+        let battle_map = battle_map_line(dungeon, room);
+        y = room_entry(
+            &mut lines,
+            &dungeon.map.rooms[room],
+            battle_map,
+            INK,
+            left,
+            y,
+        );
     }
     if !closed.is_empty() {
         lines.push(
@@ -884,8 +926,16 @@ fn room_key(dungeon: &Dungeon, left: f32, top: f32) -> (Group, f32) {
         );
         y += 0.75;
     }
-    for (room, _) in closed {
-        y = room_entry(&mut lines, room, MUTED, left, y);
+    for room in closed {
+        let battle_map = battle_map_line(dungeon, room);
+        y = room_entry(
+            &mut lines,
+            &dungeon.map.rooms[room],
+            battle_map,
+            MUTED,
+            left,
+            y,
+        );
     }
     let group = lines
         .into_iter()
@@ -893,10 +943,30 @@ fn room_key(dungeon: &Dungeon, left: f32, top: f32) -> (Group, f32) {
     (group, y)
 }
 
+/// The key's line saying how many battle maps the room at this index has, or
+/// `None` if it has none (closed rooms never do).
+fn battle_map_line(dungeon: &Dungeon, room: usize) -> Option<String> {
+    if !dungeon.has_battle_map(room) {
+        return None;
+    }
+    Some(match dungeon.map.rooms[room].phases.len() {
+        0 => "Battle map".to_string(),
+        1 => "Battle map, 1 phase".to_string(),
+        phases => format!("Battle map, {phases} phases"),
+    })
+}
+
 /// Adds one room's lines to the key, starting at `top`: its number and name in
-/// `colour`, its notes, and whether it has a battle map. Returns the y below
+/// `colour`, its notes, and its `battle_map` line if any. Returns the y below
 /// them.
-fn room_entry(lines: &mut Vec<Text>, room: &Room, colour: &str, left: f32, top: f32) -> f32 {
+fn room_entry(
+    lines: &mut Vec<Text>,
+    room: &Room,
+    battle_map: Option<String>,
+    colour: &str,
+    left: f32,
+    top: f32,
+) -> f32 {
     let mut y = top;
     lines.push(
         text(&format!("{}. {}", room.id, room.name), left, y, 0.58)
@@ -913,12 +983,7 @@ fn room_entry(lines: &mut Vec<Text>, room: &Room, colour: &str, left: f32, top: 
         lines.push(text(&line, left + 0.4, y, 0.48).set("fill", colour));
         y += 0.62;
     }
-    if room.has_battle_map() {
-        let summary = match room.phases.len() {
-            0 => "Battle map".to_string(),
-            1 => "Battle map, 1 phase".to_string(),
-            phases => format!("Battle map, {phases} phases"),
-        };
+    if let Some(summary) = battle_map {
         lines.push(
             text(&summary, left + 0.4, y, 0.42)
                 .set("font-style", "italic")

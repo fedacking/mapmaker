@@ -89,18 +89,13 @@ fn print_diagnostics(file: &Path, kind: &str, diagnostics: &[Diagnostic]) {
 
 fn summary(file: &Path, dungeon: &Dungeon) -> String {
     let rooms = &dungeon.map.rooms;
-    let battle_maps: usize = rooms
-        .iter()
-        .filter(|room| room.has_battle_map())
-        .map(|room| room.phases.len().max(1))
-        .sum();
     format!(
         "{}: {} rooms, {} corridors, {} doors, {} battle maps, {} warnings",
         file.display(),
         rooms.len(),
         dungeon.map.corridors.len(),
         dungeon.doors.iter().filter(|door| !door.implicit).count(),
-        battle_maps,
+        view::battle_maps(dungeon).len(),
         dungeon.warnings.len()
     )
 }
@@ -123,41 +118,34 @@ fn render(
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("map");
-    let mut documents = vec![(format!("{stem}-overview.svg"), svg::overview(dungeon, px))];
-    for (room_index, room) in dungeon
-        .map
-        .rooms
-        .iter()
-        .enumerate()
-        .filter(|(_, room)| room.has_battle_map())
-    {
-        let base = format!("{stem}-{}", slug(&room.id));
-        if room.phases.is_empty() {
-            let focus = Focus {
-                room: room_index,
-                phase: None,
-            };
-            documents.push((
-                format!("{base}.svg"),
-                svg::battle_map(dungeon, focus, audience, battle_px),
-            ));
-        }
-        for (phase_index, phase) in room.phases.iter().enumerate() {
-            let focus = Focus {
-                room: room_index,
-                phase: Some(phase_index),
-            };
-            let name = format!("{base}-p{}-{}.svg", phase_index + 1, slug(&phase.name));
-            documents.push((name, svg::battle_map(dungeon, focus, audience, battle_px)));
-        }
-    }
-    for (name, document) in documents {
+    let overview = (format!("{stem}-overview.svg"), svg::overview(dungeon, px));
+    let battle_maps = view::battle_maps(dungeon).into_iter().map(|focus| {
+        (
+            battle_map_name(dungeon, stem, focus),
+            svg::battle_map(dungeon, focus, audience, battle_px),
+        )
+    });
+    for (name, document) in std::iter::once(overview).chain(battle_maps) {
         let path = directory.join(name);
         ::svg::save(&path, &document)
             .map_err(|error| Failure::Message(format!("{}: {error}", path.display())))?;
         println!("{}", path.display());
     }
     Ok(())
+}
+
+/// The file name of a battle map: NAME-ROOM.svg, or NAME-ROOM-pN-PHASE.svg
+/// for a phase.
+fn battle_map_name(dungeon: &Dungeon, stem: &str, focus: Focus) -> String {
+    let room = &dungeon.map.rooms[focus.room];
+    let base = format!("{stem}-{}", slug(&room.id));
+    match focus.phase {
+        None => format!("{base}.svg"),
+        Some(phase) => {
+            let name = slug(&room.phases[phase].name);
+            format!("{base}-p{}-{name}.svg", phase + 1)
+        }
+    }
 }
 
 fn preview(

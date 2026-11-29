@@ -1,15 +1,15 @@
 //! Problems with a map's layout. Errors stop rendering; warnings are reported
 //! but the maps are still drawn.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mapmaker_format::Diagnostic;
 use mapmaker_format::grid::{Point, Rect, Size};
-use mapmaker_format::model::{Contents, Map, Wall};
+use mapmaker_format::model::{Contents, Map, Token, Wall};
 use mapmaker_format::vocab::DoorKind;
 
 use crate::layout::{Dungeon, Owner, PlacedRoom, collapsed_squares};
-use crate::view::token_rect;
+use crate::view::{self, token_rect};
 
 pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
     map.rooms
@@ -54,6 +54,7 @@ pub fn warnings(dungeon: &Dungeon) -> Vec<Diagnostic> {
     warnings.extend(contents_outside_rooms(dungeon));
     warnings.extend(tokens_off_the_floor(dungeon, &floor));
     warnings.extend(tokens_in_collapsed_space(dungeon));
+    warnings.extend(closed_rooms_asking_for_battle_maps(dungeon));
     warnings.extend(doors_onto_rock(dungeon, &floor));
     warnings.extend(corridors_through_rooms(dungeon));
     warnings.sort_by_key(|warning| warning.line);
@@ -125,44 +126,54 @@ fn tokens_off_the_floor(dungeon: &Dungeon, floor: &BTreeMap<Point, Owner>) -> Ve
         .collect()
 }
 
-/// Tokens standing where collapsed terrain is, on the map they appear on: a
-/// room's own tokens against the top level and the room, a phase's tokens
-/// against those and the phase. Doors and corridors that run into collapsed
-/// space are fine: that is how a passage looks blocked.
+/// Tokens standing where collapsed terrain is, on any battle map of their
+/// room that draws them. A phase's map draws the room's own tokens too, so a
+/// phase's collapse can bury them. A token buried on several maps is reported
+/// once per square. Doors and corridors that run into collapsed space are
+/// fine: that is how a passage looks blocked.
 fn tokens_in_collapsed_space(dungeon: &Dungeon) -> Vec<Diagnostic> {
-    dungeon
+    let mut found: Vec<Diagnostic> = dungeon
         .rooms
         .iter()
-        .flat_map(|room| battle_scenes(&dungeon.map.contents, room))
-        .flat_map(|(scenery, cast)| tokens_in_collapse(&scenery, cast))
+        .flat_map(|room| battle_scenes(dungeon, room))
+        .flat_map(|scene| tokens_in_collapse(&scene))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// What one battle map of a room shows that can bury a token: the squares its
+/// collapsed terrain covers, and the tokens it draws.
+struct BattleScene {
+    collapsed: BTreeSet<Point>,
+    tokens: Vec<Token>,
+}
+
+/// The battle maps a room can be drawn as, the way `View::battle` draws them:
+/// the room alone, then each phase on top of the room.
+fn battle_scenes(dungeon: &Dungeon, room: &PlacedRoom) -> Vec<BattleScene> {
+    std::iter::once(None)
+        .chain(room.phases.iter().map(Some))
+        .map(|phase| BattleScene {
+            collapsed: collapsed_squares(&view::scenery(dungeon, phase)),
+            tokens: view::cast(room, phase)
+                .into_iter()
+                .flat_map(|contents| contents.tokens.iter().cloned())
+                .collect(),
+        })
         .collect()
 }
 
-/// For each map a room can have, the contents whose terrain it shows and the
-/// contents its tokens come from: the room itself, then each phase.
-fn battle_scenes<'a>(
-    top_level: &'a Contents,
-    room: &'a PlacedRoom,
-) -> Vec<(Vec<&'a Contents>, &'a Contents)> {
-    let base = (vec![top_level, &room.contents], &room.contents);
-    let phases = room.phases.iter().map(|phase| {
-        (
-            vec![top_level, &room.contents, &phase.contents],
-            &phase.contents,
-        )
-    });
-    std::iter::once(base).chain(phases).collect()
-}
-
-/// A warning for each of `cast`'s tokens on a square that `scenery` collapses.
-fn tokens_in_collapse(scenery: &[&Contents], cast: &Contents) -> Vec<Diagnostic> {
-    let collapsed = collapsed_squares(scenery);
-    cast.tokens
+/// A warning for each of the scene's tokens on a square it collapses.
+fn tokens_in_collapse(scene: &BattleScene) -> Vec<Diagnostic> {
+    scene
+        .tokens
         .iter()
         .filter_map(|token| {
             let square = token_rect(token)
                 .squares()
-                .find(|square| collapsed.contains(square))?;
+                .find(|square| scene.collapsed.contains(square))?;
             Some(Diagnostic::new(
                 token.line,
                 format!(
@@ -170,6 +181,26 @@ fn tokens_in_collapse(scenery: &[&Contents], cast: &Contents) -> Vec<Diagnostic>
                     token.id
                 ),
             ))
+        })
+        .collect()
+}
+
+/// Rooms that ask for a battle map (`battle` or phases) but are closed: a
+/// closed room is out of play, so it gets none.
+fn closed_rooms_asking_for_battle_maps(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .zip(&dungeon.map.rooms)
+        .filter(|(placed, room)| placed.closed && room.has_battle_map())
+        .map(|(_, room)| {
+            Diagnostic::new(
+                room.line,
+                format!(
+                    "room {} is closed (collapsed fills it), so it gets no battle map",
+                    room.id
+                ),
+            )
         })
         .collect()
 }
@@ -259,11 +290,38 @@ mod tests {
     fn warns_about_tokens_in_collapsed_space() {
         let found = warnings("room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x2\n  token G1 1,1\n");
         assert_eq!(found, ["token G1 stands in collapsed space (square 1,1)"]);
-        // A phase's tokens meet the room's collapse; the room's tokens don't meet a phase's.
+        // A phase's tokens meet the room's collapse, and the room's tokens meet
+        // the phase's: the phase's map draws both.
         let found = warnings(
             "room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x1\n  token G1 1,2\n  phase \"P\"\n    collapsed 0,2 4x2\n    token G2 2,0\n",
         );
-        assert_eq!(found, ["token G2 stands in collapsed space (square 2,0)"]);
+        assert_eq!(
+            found,
+            [
+                "token G1 stands in collapsed space (square 1,2)",
+                "token G2 stands in collapsed space (square 2,0)"
+            ]
+        );
+        // A room token buried on every map is reported once.
+        let found = warnings(
+            "room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x1\n  token G1 1,0\n  phase \"P\"\n  phase \"Q\"\n",
+        );
+        assert_eq!(found, ["token G1 stands in collapsed space (square 1,0)"]);
+    }
+
+    #[test]
+    fn warns_when_a_closed_room_asks_for_a_battle_map() {
+        let found = warnings("room 9 \"Vault\" 0,0 4x4 battle\n  collapsed all\n");
+        assert_eq!(
+            found,
+            ["room 9 is closed (collapsed fills it), so it gets no battle map"]
+        );
+        let found = warnings("room 9 \"Vault\" 0,0 4x4\n  collapsed all\n  phase \"P\"\n");
+        assert_eq!(
+            found,
+            ["room 9 is closed (collapsed fills it), so it gets no battle map"]
+        );
+        assert!(warnings("room 9 \"Vault\" 0,0 4x4\n  collapsed all\n").is_empty());
     }
 
     #[test]

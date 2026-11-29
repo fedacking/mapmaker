@@ -283,7 +283,7 @@ Puts terrain or an object on the map. *Allowed:* not indented; indented under a 
 | `rubble` | terrain | Rubble or other difficult ground. |
 | `pit` | terrain | A pit or chasm. |
 | `void` | terrain | Open to the level below, like the floor of a gallery over a double-height hall: a drop you can see across. Unlike `pit`, the floor below is in view, so it is drawn pale with a dashed edge. |
-| `collapsed` | terrain | Collapsed or closed-off space: a cave-in, a sealed wing, anything out of play. Nothing crosses it and it blocks sight, so it is drawn dark and dense over the grid. A room it fills completely (`collapsed all`) is closed: the overview drops its number and the key lists it under Closed. |
+| `collapsed` | terrain | Collapsed or closed-off space: a cave-in, a sealed wing, anything out of play. Nothing crosses it and it blocks sight, so it is drawn dark and dense over the grid. A room it fills completely (`collapsed all`) is closed: the overview drops its number, the key lists it under Closed, and it gets no battle map, even with `battle` or phases. |
 | `lava` | terrain | Lava. |
 | `mud` | terrain | Mud. |
 | `ice` | terrain | Ice. |

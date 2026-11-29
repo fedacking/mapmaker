@@ -85,8 +85,9 @@ pub struct PlacedRoom {
     /// In map coordinates.
     pub phases: Vec<Phase>,
     /// Collapsed terrain covers every square: the room is out of play, so the
-    /// overview drops its number and the key lists it under "Closed". The
-    /// room's own contents and the top level count; phases don't.
+    /// overview drops its number, the key lists it under "Closed", and it gets
+    /// no battle map. The room's own contents and the top level count; phases
+    /// don't.
     pub closed: bool,
 }
 
@@ -147,6 +148,13 @@ pub struct Dungeon {
 impl Dungeon {
     pub fn room_index(&self, id: &str) -> Option<usize> {
         self.map.rooms.iter().position(|room| room.id == id)
+    }
+
+    /// Whether the room at this index gets battle maps: it asks for them
+    /// (`battle` or phases) and is not closed, since a closed room is out of
+    /// play.
+    pub fn has_battle_map(&self, room: usize) -> bool {
+        self.map.rooms[room].has_battle_map() && !self.rooms[room].closed
     }
 
     /// Every open square and its owner, leaving out corridors for which
@@ -247,8 +255,9 @@ fn outside_squares(map: &Map) -> BTreeSet<Point> {
         .collect()
 }
 
-/// The room in map coordinates. `top_level` is the map's own contents, which
-/// can close the room by covering it with collapsed terrain.
+/// The room in map coordinates. `top_level` is the map's own contents: its
+/// terrain can keep the room's number off squares, and its collapsed terrain
+/// can close the room.
 fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnostic> {
     let squares: BTreeSet<Point> = room.shape.squares().into_iter().collect();
     let bounds = room
@@ -264,7 +273,7 @@ fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnosti
     let label = room
         .label
         .map(|label| label + origin)
-        .unwrap_or_else(|| default_label(&squares, &bounds, &contents));
+        .unwrap_or_else(|| default_label(&squares, &bounds, &contents, top_level));
     let phases = room
         .phases
         .iter()
@@ -370,12 +379,18 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 }
 
 /// The floor square nearest the room's centre that is clear of objects, their
-/// labels, terrain captions and terrain that `keeps_number_off`, preferring
-/// squares off the room's edge (where doors go). When no square is clear, as
-/// in a room whose whole floor is `void`, the number still goes on the
-/// nearest square: the GM needs it, and there is nowhere else to put it.
-fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
-    let blocked = number_blockers(contents);
+/// labels, terrain captions and terrain that `keeps_number_off` (the room's
+/// own or the top level's), preferring squares off the room's edge (where
+/// doors go). When no square is clear, as in a room whose whole floor is
+/// `void`, the number still goes on the nearest square: the GM needs it, and
+/// there is nowhere else to put it.
+fn default_label(
+    squares: &BTreeSet<Point>,
+    bounds: &Rect,
+    own: &Contents,
+    top_level: &Contents,
+) -> Point {
+    let blocked = number_blockers(own, top_level);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
     let centre = Point::new(
         2 * bounds.left() + bounds.size.width,
@@ -399,11 +414,12 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
         .unwrap_or(bounds.origin)
 }
 
-/// Squares the room's number should stay off: objects and the row their
-/// caption is written in, the squares a terrain caption covers, and terrain
-/// that `keeps_number_off`.
-fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
-    let objects = contents
+/// Squares the room's number should stay off: the room's objects and the row
+/// their caption is written in, the squares the room's terrain captions
+/// cover, and terrain that `keeps_number_off`, the room's own or the top
+/// level's.
+fn number_blockers(own: &Contents, top_level: &Contents) -> BTreeSet<Point> {
+    let objects = own
         .features
         .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
@@ -417,7 +433,7 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
                 .chain(label_row)
                 .flat_map(|rect| rect.squares())
         });
-    let terrain_captions = contents
+    let terrain_captions = own
         .features
         .iter()
         .filter_map(|feature| {
@@ -425,9 +441,9 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
             Some(text_area(row, feature.label.as_deref()?))
         })
         .flat_map(|rect| rect.squares());
-    let terrain = contents
-        .features
-        .iter()
+    let terrain = [own, top_level]
+        .into_iter()
+        .flat_map(|contents| &contents.features)
         .filter(|feature| keeps_number_off(feature.kind))
         .flat_map(|feature| feature.shape.squares());
     objects.chain(terrain_captions).chain(terrain).collect()

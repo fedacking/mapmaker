@@ -98,9 +98,7 @@ impl View {
     pub fn battle(dungeon: &Dungeon, focus: Focus, audience: Audience) -> Self {
         let room = &dungeon.rooms[focus.room];
         let phase = focus.phase.map(|phase| &room.phases[phase]);
-        let cast: Vec<&Contents> = std::iter::once(&room.contents)
-            .chain(phase.map(|phase| &phase.contents))
-            .collect();
+        let cast = cast(room, phase);
         let token_area = cast
             .iter()
             .flat_map(|contents| &contents.tokens)
@@ -158,9 +156,33 @@ fn ground(dungeon: &Dungeon, floor: &BTreeMap<Point, Owner>) -> BTreeSet<Point> 
         .collect()
 }
 
+/// The battle maps the dungeon has, in order: for each room that
+/// `has_battle_map`, one per phase, or a single map if it has no phases.
+pub fn battle_maps(dungeon: &Dungeon) -> Vec<Focus> {
+    (0..dungeon.rooms.len())
+        .filter(|room| dungeon.has_battle_map(*room))
+        .flat_map(|room| {
+            let phases = dungeon.rooms[room].phases.len();
+            let phases: Vec<Option<usize>> = if phases == 0 {
+                vec![None]
+            } else {
+                (0..phases).map(Some).collect()
+            };
+            phases.into_iter().map(move |phase| Focus { room, phase })
+        })
+        .collect()
+}
+
+/// Where a battle map's tokens come from: the room, and the phase.
+pub fn cast<'a>(room: &'a PlacedRoom, phase: Option<&'a Phase>) -> Vec<&'a Contents> {
+    std::iter::once(&room.contents)
+        .chain(phase.map(|phase| &phase.contents))
+        .collect()
+}
+
 /// Where features and interior walls come from: the map, every room, and the
 /// phase.
-fn scenery<'a>(dungeon: &'a Dungeon, phase: Option<&'a Phase>) -> Vec<&'a Contents> {
+pub fn scenery<'a>(dungeon: &'a Dungeon, phase: Option<&'a Phase>) -> Vec<&'a Contents> {
     std::iter::once(&dungeon.map.contents)
         .chain(dungeon.rooms.iter().map(|room| &room.contents))
         .chain(phase.map(|phase| &phase.contents))
@@ -336,6 +358,27 @@ mod tests {
             phase: None,
         };
         View::battle(&dungeon, focus, audience)
+    }
+
+    #[test]
+    fn battle_maps_skip_closed_rooms() {
+        let source = "room 1 \"Hall\" 0,0 4x4\n  phase \"P\"\n  phase \"Q\"\nroom 2 \"Office\" 4,0 4x4 battle\n  collapsed all\nroom 3 \"Yard\" 8,0 4x4 battle\n";
+        let dungeon = lay_out(parse(source).unwrap()).unwrap();
+        let expected = [
+            Focus {
+                room: 0,
+                phase: Some(0),
+            },
+            Focus {
+                room: 0,
+                phase: Some(1),
+            },
+            Focus {
+                room: 2,
+                phase: None,
+            },
+        ];
+        assert_eq!(battle_maps(&dungeon), expected);
     }
 
     fn door_kinds(view: &View) -> Vec<DoorKind> {

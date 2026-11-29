@@ -240,8 +240,8 @@ pub enum FeatureKind {
     /// Collapsed or closed-off space: a cave-in, a sealed wing, anything out
     /// of play. Nothing crosses it and it blocks sight, so it is drawn dark and
     /// dense over the grid. A room it fills completely (`collapsed all`) is
-    /// closed: the overview drops its number and the key lists it under
-    /// Closed.
+    /// closed: the overview drops its number, the key lists it under Closed,
+    /// and it gets no battle map, even with `battle` or phases.
     Collapsed,
     /// Lava.
     Lava,
