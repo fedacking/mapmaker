@@ -233,6 +233,10 @@ pub enum FeatureKind {
     Rubble,
     /// A pit or chasm.
     Pit,
+    /// Open to the level below, like the floor of a gallery over a
+    /// double-height hall: a drop you can see across. Unlike `pit`, the floor
+    /// below is in view, so it is drawn pale with a dashed edge.
+    Void,
     /// Lava.
     Lava,
     /// Mud.
@@ -275,7 +279,7 @@ impl FeatureKind {
     pub fn layer(self) -> FeatureLayer {
         use FeatureKind::*;
         match self {
-            Water | Deep | Rubble | Pit | Lava | Mud | Ice => FeatureLayer::Terrain,
+            Water | Deep | Rubble | Pit | Void | Lava | Mud | Ice => FeatureLayer::Terrain,
             _ => FeatureLayer::Object,
         }
     }
@@ -437,7 +441,7 @@ pub enum ShapeKeyword {
     Poly,
     /// `cells X,Y`: rooms only. The shape is drawn in `|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length.
     Cells,
-    /// `all`: terrain in a room or phase only. Every square of the room, so `water all` floods the whole room.
+    /// `all`: terrain in a room or phase only. Every square of the room, so `void all` opens the whole room to the level below.
     All,
 }
 
@@ -464,6 +468,9 @@ pub enum CellChar {
     /// Floor with a pit.
     #[strum(serialize = "_")]
     Pit,
+    /// Floor open to the level below (`void`).
+    #[strum(serialize = "v")]
+    Void,
     /// Floor with a pillar.
     #[strum(serialize = "O")]
     Pillar,
@@ -482,6 +489,7 @@ impl CellChar {
             CellChar::Deep => Some(FeatureKind::Deep),
             CellChar::Rubble => Some(FeatureKind::Rubble),
             CellChar::Pit => Some(FeatureKind::Pit),
+            CellChar::Void => Some(FeatureKind::Void),
             CellChar::Pillar => Some(FeatureKind::Pillar),
         }
     }

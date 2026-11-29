@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use mapmaker_format::Diagnostic;
 use mapmaker_format::grid::{Point, Rect, Size};
 use mapmaker_format::model::*;
-use mapmaker_format::vocab::{DoorKind, FeatureLayer, Orientation, Side};
+use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer, Orientation, Side};
 
 use crate::checks;
 
@@ -345,24 +345,11 @@ fn cell_features(room: &Room) -> Vec<Feature> {
         .collect()
 }
 
-/// The floor square nearest the room's centre that is clear of objects and
-/// their labels, preferring squares off the room's edge (where doors go).
+/// The floor square nearest the room's centre that is clear of objects, their
+/// labels and terrain that keeps the number off, preferring squares off the
+/// room's edge (where doors go).
 fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
-    let blocked: BTreeSet<Point> = contents
-        .features
-        .iter()
-        .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
-        .flat_map(|feature| {
-            let bounds = feature.shape.bounds();
-            let label_row = bounds
-                .zip(feature.label.as_deref())
-                .map(|(bounds, label)| caption_area(bounds, label));
-            bounds
-                .into_iter()
-                .chain(label_row)
-                .flat_map(|rect| rect.squares())
-        })
-        .collect();
+    let blocked = number_blockers(contents);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
     let centre = Point::new(
         2 * bounds.left() + bounds.size.width,
@@ -384,6 +371,38 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
         .or(by_distance.first())
         .copied()
         .unwrap_or(bounds.origin)
+}
+
+/// Squares the room's number should stay off: objects and the row their
+/// caption is written in, and terrain that `keeps_number_off`.
+fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
+    let objects = contents
+        .features
+        .iter()
+        .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
+        .flat_map(|feature| {
+            let bounds = feature.shape.bounds();
+            let label_row = bounds
+                .zip(feature.label.as_deref())
+                .map(|(bounds, label)| caption_area(bounds, label));
+            bounds
+                .into_iter()
+                .chain(label_row)
+                .flat_map(|rect| rect.squares())
+        });
+    let terrain = contents
+        .features
+        .iter()
+        .filter(|feature| keeps_number_off(feature.kind))
+        .flat_map(|feature| feature.shape.squares());
+    objects.chain(terrain).collect()
+}
+
+/// Terrain the room's number is not put on, because a number there would
+/// read as standing in it: a `void` is a drop. `pit` is left out so that
+/// existing maps keep their numbers where they are.
+fn keeps_number_off(kind: FeatureKind) -> bool {
+    matches!(kind, FeatureKind::Void)
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG
@@ -723,6 +742,14 @@ mod tests {
         let phase: BTreeSet<Point> = squares(&room.phases[0].contents.features[0]);
         assert_eq!(base, room.squares);
         assert_eq!(phase, room.squares);
+    }
+
+    #[test]
+    fn the_room_number_stays_off_a_void() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 6x4\n  void 1,1 4x2\n");
+        let room = &dungeon.rooms[0];
+        let void = room.contents.features[0].shape.squares();
+        assert!(!void.contains(&room.label), "{:?}", room.label);
     }
 
     #[test]

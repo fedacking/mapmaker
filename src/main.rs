@@ -247,6 +247,20 @@ mod tests {
     }
 
     #[test]
+    fn a_void_has_a_dashed_edge_and_a_caption_for_the_gm() {
+        let source = "room 1 \"Gym\" 0,0 6x6 battle\n  void all \"open to level 0\"\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let focus = Focus {
+            room: 0,
+            phase: None,
+        };
+        let gm = svg::battle_map(&dungeon, focus, Audience::Gm, 60).to_string();
+        let players = svg::battle_map(&dungeon, focus, Audience::Players, 60).to_string();
+        assert!(gm.contains("open to level 0") && gm.contains("stroke-dasharray"));
+        assert!(!players.contains("open to level 0") && players.contains("stroke-dasharray"));
+    }
+
+    #[test]
     fn townhouse_renders_cleanly() {
         let source = include_str!("../examples/townhouse.dungeon");
         let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
@@ -259,5 +273,16 @@ mod tests {
         let courtyard = &dungeon.rooms[dungeon.room_index("6").unwrap()];
         let ground = View::overview(&dungeon).ground;
         assert!(courtyard.squares.is_subset(&ground));
+        // The gallery's void has a dashed edge on both maps; only the GM sees its caption.
+        let focus = Focus {
+            room: dungeon.room_index("7").unwrap(),
+            phase: None,
+        };
+        let gm = svg::battle_map(&dungeon, focus, Audience::Gm, 60).to_string();
+        let players = svg::battle_map(&dungeon, focus, Audience::Players, 60).to_string();
+        assert!(gm.contains("open to the undercroft") && gm.contains("stroke-dasharray"));
+        assert!(
+            !players.contains("open to the undercroft") && players.contains("stroke-dasharray")
+        );
     }
 }

@@ -282,6 +282,7 @@ Puts terrain or an object on the map. *Allowed:* not indented; indented under a 
 | `deep` | terrain | Deep water. |
 | `rubble` | terrain | Rubble or other difficult ground. |
 | `pit` | terrain | A pit or chasm. |
+| `void` | terrain | Open to the level below, like the floor of a gallery over a double-height hall: a drop you can see across. Unlike `pit`, the floor below is in view, so it is drawn pale with a dashed edge. |
 | `lava` | terrain | Lava. |
 | `mud` | terrain | Mud. |
 | `ice` | terrain | Ice. |
@@ -332,7 +333,7 @@ room 1 "Shrine" 0,0 10x8
 | `circle` | `circle CX,CY rR`: the squares whose centres are within R of the grid corner CX,CY. |
 | `poly` | `poly X,Y X,Y X,Y ...`: the squares whose centres are inside the polygon through three or more grid corners. |
 | `cells` | `cells X,Y`: rooms only. The shape is drawn in `\|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length. |
-| `all` | `all`: terrain in a room or phase only. Every square of the room, so `water all` floods the whole room. |
+| `all` | `all`: terrain in a room or phase only. Every square of the room, so `void all` opens the whole room to the level below. |
 
 Characters in `cells` rows (each row starts with `|`):
 
@@ -344,6 +345,7 @@ Characters in `cells` rows (each row starts with `|`):
 | `=` | Floor with deep water. |
 | `:` | Floor with rubble. |
 | `_` | Floor with a pit. |
+| `v` | Floor open to the level below (`void`). |
 | `O` | Floor with a pillar. |
 
 ## Wall spots
