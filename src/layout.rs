@@ -164,6 +164,7 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
         .collect::<Result<_, _>>()
         .map_err(|error| vec![error])?;
     let mut errors = checks::duplicate_ids(&map);
+    errors.extend(checks::repeated_labels(&map));
     errors.extend(checks::diagonal_walls(&map));
 
     let mut doors = Vec::new();
@@ -218,7 +219,8 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
     let mut contents = translate(&room.contents, origin);
     contents.features.extend(cell_features(room));
     let label = room
-        .label
+        .labels
+        .first()
         .map(|label| label.at + origin)
         .unwrap_or_else(|| default_label(&squares, &bounds, &contents));
     let phases = room
@@ -298,61 +300,95 @@ fn cell_features(room: &Room) -> Vec<Feature> {
         .collect()
 }
 
-/// The floor square nearest the room's centre that is clear of objects and
-/// their labels, preferring squares away from the walls: ones whose eight
-/// neighbours are all the room's floor. In a rectangle those are the squares
-/// off its edge (where doors go); in an L-shaped or ragged room they keep the
-/// number out of the bends.
+/// The square for a room's number when it has no `label` line. Floor squares
+/// are compared on each rule in turn, the next one breaking ties:
+/// 1. clear of objects and their captions (see [`object_squares`]);
+/// 2. fewest of the four squares beside it off the room's floor;
+/// 3. fewest of the four diagonal squares off the room's floor;
+/// 4. nearest the centre of the room's bounds;
+/// 5. first in reading order (row by row, left to right).
+///
+/// The number is a disc about one square across, so it crosses a wall beside
+/// its square but clears a corner that only touches the square diagonally.
+/// In a rectangle the winner is the clear square nearest the centre that is
+/// off the edge (where doors go); in an L-shaped or ragged room the rules keep
+/// the number out of the bends, and in an L with arms two squares wide they
+/// put it on the square where the arms meet.
 fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
-    let blocked: BTreeSet<Point> = contents
-        .features
-        .iter()
-        .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
-        .flat_map(|feature| {
-            let bounds = feature.shape.bounds();
-            let label_row = bounds
-                .zip(feature.label.as_deref())
-                .map(|(bounds, label)| caption_area(bounds, label));
-            bounds
-                .into_iter()
-                .chain(label_row)
-                .flat_map(|rect| rect.squares())
-        })
-        .collect();
+    let covered = object_squares(contents);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
     let centre = Point::new(
         2 * bounds.left() + bounds.size.width,
         2 * bounds.top() + bounds.size.height,
     );
-    let mut by_distance: Vec<Point> = squares.iter().copied().collect();
-    by_distance.sort_by_key(|square| {
-        squared_length(Point::new(2 * square.x + 1, 2 * square.y + 1) - centre)
-    });
-    let clear: Vec<Point> = by_distance
+    squares
         .iter()
         .copied()
-        .filter(|square| !blocked.contains(square))
-        .collect();
-    let first_surrounded = clear
-        .iter()
-        .find(|square| surrounded_by_floor(**square, squares));
-    first_surrounded
-        .or(clear.first())
-        .or(by_distance.first())
-        .copied()
+        .min_by_key(|square| LabelFit {
+            covered: covered.contains(square),
+            rock: rock_around(*square, squares),
+            distance: squared_length(Point::new(2 * square.x + 1, 2 * square.y + 1) - centre),
+        })
         .unwrap_or(bounds.origin)
 }
 
-/// Whether the square and all eight squares around it are floor.
-fn surrounded_by_floor(square: Point, floor: &BTreeSet<Point>) -> bool {
-    let single = Rect::new(
-        square,
-        Size {
-            width: 1,
-            height: 1,
-        },
-    );
-    single.grow(1).squares().all(|near| floor.contains(&near))
+/// How well a square suits a room's number, for [`default_label`]. Smaller is
+/// better, compared field by field in order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct LabelFit {
+    covered: bool,
+    rock: RockAround,
+    /// From the centre of the room's bounds, squared and in half squares.
+    distance: i32,
+}
+
+/// How many of a square's eight neighbours are off the floor, the four beside
+/// it first: their walls are the ones a room number would cross.
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct RockAround {
+    beside: usize,
+    diagonal: usize,
+}
+
+fn rock_around(square: Point, floor: &BTreeSet<Point>) -> RockAround {
+    let diagonals = [
+        Point::new(-1, -1),
+        Point::new(1, -1),
+        Point::new(1, 1),
+        Point::new(-1, 1),
+    ]
+    .map(|offset| square + offset);
+    RockAround {
+        beside: count_off_floor(square.neighbours(), floor),
+        diagonal: count_off_floor(diagonals, floor),
+    }
+}
+
+fn count_off_floor(squares: [Point; 4], floor: &BTreeSet<Point>) -> usize {
+    squares
+        .into_iter()
+        .filter(|square| !floor.contains(square))
+        .count()
+}
+
+/// The squares a room number would hide something on: each object's squares
+/// and the row under it where its caption is written.
+pub fn object_squares(contents: &Contents) -> BTreeSet<Point> {
+    contents
+        .features
+        .iter()
+        .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
+        .flat_map(|feature| {
+            let bounds = feature.shape.bounds();
+            let caption_row = bounds
+                .zip(feature.label.as_deref())
+                .map(|(bounds, caption)| caption_area(bounds, caption));
+            bounds
+                .into_iter()
+                .chain(caption_row)
+                .flat_map(|rect| rect.squares())
+        })
+        .collect()
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG
@@ -695,21 +731,26 @@ mod tests {
         let dungeon = dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n");
         let room = &dungeon.rooms[0];
         assert_eq!(room.label, Point::new(6, 4));
-        assert!(surrounded_by_floor(room.label, &room.squares));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround::default()
+        );
     }
 
     #[test]
-    fn room_number_stays_out_of_the_bend_of_a_narrow_l() {
+    fn room_number_in_a_narrow_l_goes_where_the_arms_meet() {
         // Arms two squares wide: no square has all eight neighbours on the floor.
+        // Square 1,1 is the only one with floor on all four sides; its one rock
+        // neighbour is diagonal, at the inner corner, out of the number's reach.
         let dungeon = dungeon("room 1 \"Corner\" poly 0,0 6,0 6,2 2,2 2,6 0,6\n");
         let room = &dungeon.rooms[0];
-        let inner_corner = Point::new(2, 2);
-        let touches_inner_corner = (inner_corner.x - 1..=inner_corner.x).contains(&room.label.x)
-            && (inner_corner.y - 1..=inner_corner.y).contains(&room.label.y);
-        assert!(
-            !touches_inner_corner,
-            "label {:?} touches the bend at {:?}",
-            room.label, inner_corner
+        assert_eq!(room.label, Point::new(1, 1));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround {
+                beside: 0,
+                diagonal: 1
+            }
         );
     }
 

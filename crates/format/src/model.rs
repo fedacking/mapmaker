@@ -33,8 +33,10 @@ pub struct Room {
     pub id: String,
     pub name: String,
     pub shape: Shape,
-    /// Where the room's number goes; without one, layout picks a square.
-    pub label: Option<Label>,
+    /// Every `label` line, in order. Layout puts the number on the first; a
+    /// room should have at most one, and checks report any after it. With
+    /// none, layout picks a square.
+    pub labels: Vec<Label>,
     pub battle: bool,
     /// Squares shown around the room on its battle maps.
     pub margin: i32,

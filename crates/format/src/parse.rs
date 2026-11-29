@@ -128,7 +128,7 @@ fn room(
         id,
         name,
         shape,
-        label: None,
+        labels: Vec::new(),
         battle: options.flags.contains(&RoomFlag::Battle),
         margin: options.setting(Setting::Margin).unwrap_or(2),
         contents: Contents::default(),
@@ -151,12 +151,10 @@ fn room_line(room: &mut Room, line: &Line) -> Result<(), Diagnostic> {
             room.phases.push(phase(line, &mut args)?);
             return Ok(());
         }
-        Head::Keyword(Keyword::Label) => {
-            room.label = Some(Label {
-                at: args.value("the label square")?,
-                line: line.number,
-            })
-        }
+        Head::Keyword(Keyword::Label) => room.labels.push(Label {
+            at: args.value("the label square")?,
+            line: line.number,
+        }),
         Head::Keyword(Keyword::Door) => room.doors.push(door(&mut args)?),
         Head::Keyword(Keyword::Note) => room.contents.notes.push(args.text("the note")?),
         Head::Keyword(Keyword::Wall) => room.contents.walls.push(wall(&mut args)?),

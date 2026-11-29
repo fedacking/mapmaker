@@ -8,7 +8,7 @@ use mapmaker_format::grid::{Point, Rect, Size};
 use mapmaker_format::model::{Contents, Map, Wall};
 use mapmaker_format::vocab::DoorKind;
 
-use crate::layout::{Dungeon, Owner};
+use crate::layout::{Dungeon, Owner, object_squares};
 
 pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
     map.rooms
@@ -25,6 +25,25 @@ pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
                     room.id, first.line
                 ),
             ))
+        })
+        .collect()
+}
+
+/// A room has one number, so every `label` line after its first is an error.
+pub fn repeated_labels(map: &Map) -> Vec<Diagnostic> {
+    map.rooms
+        .iter()
+        .filter_map(|room| Some((room, room.labels.split_first()?)))
+        .flat_map(|(room, (first, later))| {
+            later.iter().map(move |label| {
+                Diagnostic::new(
+                    label.line,
+                    format!(
+                        "room {} already has a label on line {}",
+                        room.id, first.line
+                    ),
+                )
+            })
         })
         .collect()
 }
@@ -52,6 +71,7 @@ pub fn warnings(dungeon: &Dungeon) -> Vec<Diagnostic> {
     let mut warnings = overlapping_rooms(dungeon);
     warnings.extend(contents_outside_rooms(dungeon));
     warnings.extend(labels_off_the_floor(dungeon));
+    warnings.extend(labels_on_objects(dungeon));
     warnings.extend(tokens_off_the_floor(dungeon, &floor));
     warnings.extend(doors_onto_rock(dungeon, &floor));
     warnings.extend(corridors_through_rooms(dungeon));
@@ -105,11 +125,32 @@ fn labels_off_the_floor(dungeon: &Dungeon) -> Vec<Diagnostic> {
         .zip(&dungeon.map.rooms)
         .filter(|(placed, _)| !placed.squares.contains(&placed.label))
         .filter_map(|(placed, room)| {
-            let label = room.label?;
+            let label = room.labels.first()?;
             Some(Diagnostic::new(
                 label.line,
                 format!(
                     "label is not on the floor of room {} (square {}); positions in a room are relative to its top-left corner",
+                    room.id, placed.label
+                ),
+            ))
+        })
+        .collect()
+}
+
+/// A room's number is drawn as an opaque disc, so a `label` on an object or
+/// its caption hides it on the GM overview.
+fn labels_on_objects(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .zip(&dungeon.map.rooms)
+        .filter(|(placed, _)| object_squares(&placed.contents).contains(&placed.label))
+        .filter_map(|(placed, room)| {
+            let label = room.labels.first()?;
+            Some(Diagnostic::new(
+                label.line,
+                format!(
+                    "label covers an object or its caption in room {} (square {}); the number would hide it",
                     room.id, placed.label
                 ),
             ))

@@ -125,7 +125,7 @@ label X,Y
 
 Puts the room's number on square X,Y (relative to the room) instead of
 the automatic spot: the centre, or the nearest square clear of objects
-and away from the walls.
+and away from the walls. A room takes one `label`.
 
 ```dungeon
 room 1 "Hall" 0,0 6x4
