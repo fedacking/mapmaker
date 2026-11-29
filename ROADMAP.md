@@ -31,6 +31,7 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Player-facing battle maps by default; `--gm` adds secrets, traps, labels, hidden tokens and phase notes
 - [x] Passages behind a secret door hidden on that room's player map
 - [x] Room numbers placed automatically to avoid objects; `label` override
+- [x] Closed rooms (`collapsed all`): no number on the overview, listed under "Closed" in the key
 - [x] Deterministic SVG output (stable diffs)
 
 ### Tooling

@@ -310,5 +310,21 @@ mod tests {
         assert!(
             !players.contains("open to the undercroft") && players.contains("stroke-dasharray")
         );
+        // So does its collapsed corner, on both maps.
+        assert!(gm.contains("url(#collapsed)") && players.contains("url(#collapsed)"));
+        // The counting house is closed: no number on the map, listed last under "Closed".
+        let numbered = View::overview(&dungeon).room_labels;
+        assert!(numbered.iter().all(|label| label.id != "9"));
+        assert!(offset(&overview, "8. Hoist") < offset(&overview, "Closed"));
+        assert!(offset(&overview, "Closed") < offset(&overview, "9. Counting House"));
+        // It is the only closed room; the collapsed gallery corner closes nothing.
+        let closed: Vec<&str> = dungeon
+            .rooms
+            .iter()
+            .zip(&dungeon.map.rooms)
+            .filter(|(placed, _)| placed.closed)
+            .map(|(_, room)| room.id.as_str())
+            .collect();
+        assert_eq!(closed, ["9"]);
     }
 }
