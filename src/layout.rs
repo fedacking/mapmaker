@@ -219,7 +219,7 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
     contents.features.extend(cell_features(room));
     let label = room
         .label
-        .map(|label| label + origin)
+        .map(|label| label.at + origin)
         .unwrap_or_else(|| default_label(&squares, &bounds, &contents));
     let phases = room
         .phases

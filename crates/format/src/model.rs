@@ -33,8 +33,8 @@ pub struct Room {
     pub id: String,
     pub name: String,
     pub shape: Shape,
-    /// Where the room's number goes, relative to the room.
-    pub label: Option<Point>,
+    /// Where the room's number goes; without one, layout picks a square.
+    pub label: Option<Label>,
     pub battle: bool,
     /// Squares shown around the room on its battle maps.
     pub margin: i32,
@@ -53,6 +53,14 @@ impl Room {
     pub fn all_contents(&self) -> impl Iterator<Item = &Contents> {
         std::iter::once(&self.contents).chain(self.phases.iter().map(|phase| &phase.contents))
     }
+}
+
+/// A `label X,Y` line: the square, relative to the room, that the room's
+/// number is drawn on in the GM overview.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Label {
+    pub at: Point,
+    pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]

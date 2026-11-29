@@ -151,7 +151,12 @@ fn room_line(room: &mut Room, line: &Line) -> Result<(), Diagnostic> {
             room.phases.push(phase(line, &mut args)?);
             return Ok(());
         }
-        Head::Keyword(Keyword::Label) => room.label = Some(args.value("the label square")?),
+        Head::Keyword(Keyword::Label) => {
+            room.label = Some(Label {
+                at: args.value("the label square")?,
+                line: line.number,
+            })
+        }
         Head::Keyword(Keyword::Door) => room.doors.push(door(&mut args)?),
         Head::Keyword(Keyword::Note) => room.contents.notes.push(args.text("the note")?),
         Head::Keyword(Keyword::Wall) => room.contents.walls.push(wall(&mut args)?),

@@ -51,6 +51,7 @@ pub fn warnings(dungeon: &Dungeon) -> Vec<Diagnostic> {
     let floor = dungeon.floor(|_| false);
     let mut warnings = overlapping_rooms(dungeon);
     warnings.extend(contents_outside_rooms(dungeon));
+    warnings.extend(labels_off_the_floor(dungeon));
     warnings.extend(tokens_off_the_floor(dungeon, &floor));
     warnings.extend(doors_onto_rock(dungeon, &floor));
     warnings.extend(corridors_through_rooms(dungeon));
@@ -93,6 +94,25 @@ fn contents_outside_rooms(dungeon: &Dungeon) -> Vec<Diagnostic> {
                     ),
                 ))
             })
+        })
+        .collect()
+}
+
+fn labels_off_the_floor(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .zip(&dungeon.map.rooms)
+        .filter(|(placed, _)| !placed.squares.contains(&placed.label))
+        .filter_map(|(placed, room)| {
+            let label = room.label?;
+            Some(Diagnostic::new(
+                label.line,
+                format!(
+                    "label is not on the floor of room {} (square {}); positions in a room are relative to its top-left corner",
+                    room.id, placed.label
+                ),
+            ))
         })
         .collect()
 }
@@ -193,6 +213,26 @@ mod tests {
                 .any(|warning| warning.contains("outside room 1")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn warns_about_a_label_off_the_floor() {
+        let found = warnings(
+            "room 1 \"Hall\" 2,2 4x4\n  label 9,1\nroom 2 \"Offices\" poly 10,0 24,0 24,6 16,6 16,14 10,14\n  label 10,10\n",
+        );
+        assert_eq!(
+            found,
+            [
+                "label is not on the floor of room 1 (square 11,3); positions in a room are relative to its top-left corner",
+                "label is not on the floor of room 2 (square 20,10); positions in a room are relative to its top-left corner",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_label_on_the_floor_is_fine() {
+        let found = warnings("room 1 \"Hall\" 2,2 4x4\n  label 1,1\n");
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
