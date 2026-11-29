@@ -13,7 +13,7 @@ use svg::node::element::{
     Circle, ClipPath, Definitions, Group, Line, Path, Pattern, Rectangle, Text,
 };
 
-use crate::layout::{Dungeon, Edge, PlacedDoor, Surface};
+use crate::layout::{Dungeon, Edge, PlacedDoor, Surface, terrain_caption_row};
 use crate::view::{Audience, Focus, View};
 
 const PAPER: &str = "#f3eee1";
@@ -438,17 +438,15 @@ fn edge_path(edges: &[Edge], stroke: &EdgeStroke) -> Path {
     }
 }
 
-/// A terrain feature's label, written in its last row. Players never see
-/// one: the view strips labels other than `text` from their maps.
+/// A terrain feature's label, written centred on its `terrain_caption_row`.
+/// Players never see one: the view strips labels other than `text` from
+/// their maps.
 fn terrain_caption(feature: &Feature) -> Option<Text> {
-    if feature.kind.layer() != FeatureLayer::Terrain {
-        return None;
-    }
+    let row = terrain_caption_row(feature)?;
     let label = feature.label.as_deref()?;
-    let bounds = feature.shape.bounds()?;
-    let (cx, _) = centre(bounds);
+    let (cx, _) = centre(row);
     Some(
-        halo(text(label, cx, bounds.bottom() as f32 - 0.35, 0.38))
+        halo(text(label, cx, row.bottom() as f32 - 0.35, 0.38))
             .set("text-anchor", "middle")
             .set("font-style", "italic"),
     )
