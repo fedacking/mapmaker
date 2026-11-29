@@ -89,7 +89,7 @@ room 1 "Guard Post" 0,0 6x4
 ### room
 
 ```text
-room ID "NAME" SHAPE [battle] [margin=N]
+room ID "NAME" SHAPE [FLAGS] [margin=N]
 ```
 
 *Allowed:* not indented.
@@ -102,8 +102,9 @@ and uses absolute coordinates. Everything indented under the room uses
 coordinates relative to the room's top-left corner (the corner of its
 bounding box), so moving the room moves its contents.
 
-`battle` makes a battle map for the room; a room with phases gets one per
-phase without it. `margin=N` sets how many squares around the room the
+FLAGS are *Room flags*: `battle` makes a battle map for the room (a room
+with phases gets one per phase without it), and `outdoors` opens the
+room to the sky. `margin=N` sets how many squares around the room the
 battle map shows (default 2).
 
 ```dungeon
@@ -114,6 +115,7 @@ room 3 "Eel Grotto" cells 0,10
   |#..~~..#
   |..~==~..
   |##....##
+room 4 "Cloister" 20,0 6x6 outdoors
 ```
 
 ### label
@@ -391,6 +393,7 @@ Directions for `door X,Y v|h`:
 | Flag | Meaning |
 |---|---|
 | `battle` | Make a battle map for this room. |
+| `outdoors` | Open to the sky, like a courtyard or a cloister garth: its floor is drawn as outdoor ground, the same as `outside`. |
 
 | Setting | Meaning |
 |---|---|

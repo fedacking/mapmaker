@@ -62,8 +62,9 @@ pub enum Keyword {
     /// coordinates relative to the room's top-left corner (the corner of its
     /// bounding box), so moving the room moves its contents.
     ///
-    /// `battle` makes a battle map for the room; a room with phases gets one per
-    /// phase without it. `margin=N` sets how many squares around the room the
+    /// FLAGS are *Room flags*: `battle` makes a battle map for the room (a room
+    /// with phases gets one per phase without it), and `outdoors` opens the
+    /// room to the sky. `margin=N` sets how many squares around the room the
     /// battle map shows (default 2).
     ///
     /// ```dungeon
@@ -74,8 +75,9 @@ pub enum Keyword {
     ///   |#..~~..#
     ///   |..~==~..
     ///   |##....##
+    /// room 4 "Cloister" 20,0 6x6 outdoors
     /// ```
-    #[strum(message = r#"room ID "NAME" SHAPE [battle] [margin=N]"#)]
+    #[strum(message = r#"room ID "NAME" SHAPE [FLAGS] [margin=N]"#)]
     Room,
 
     /// Puts the room's number on square X,Y (relative to the room) instead of
@@ -406,6 +408,9 @@ pub enum TokenFlag {
 pub enum RoomFlag {
     /// Make a battle map for this room.
     Battle,
+    /// Open to the sky, like a courtyard or a cloister garth: its floor is
+    /// drawn as outdoor ground, the same as `outside`.
+    Outdoors,
 }
 
 /// Numeric options, written `NAME=N` with no spaces.

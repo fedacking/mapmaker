@@ -142,6 +142,7 @@ fn room(
         shape,
         label: None,
         battle: options.flags.contains(&RoomFlag::Battle),
+        outdoors: options.flags.contains(&RoomFlag::Outdoors),
         margin: options.setting(Setting::Margin).unwrap_or(2),
         contents: Contents::default(),
         phases: Vec::new(),
@@ -657,6 +658,13 @@ corridor 1.east@2 -> 2.west@1 width=2
         assert_eq!(map.outside[0].shape, expected);
         let errors = parse("outside cells 0,0\n").unwrap_err();
         assert!(errors[0].message.contains("only for rooms"), "{errors:?}");
+    }
+
+    #[test]
+    fn outdoors_marks_a_room_open_to_the_sky() {
+        let map = parse("room 1 \"Yard\" 0,0 4x4 outdoors\nroom 2 \"Hall\" 4,0 4x4\n").unwrap();
+        assert!(map.rooms[0].outdoors);
+        assert!(!map.rooms[1].outdoors);
     }
 
     #[test]

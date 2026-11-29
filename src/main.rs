@@ -255,5 +255,9 @@ mod tests {
         assert!(overview.contains("The Merchant's Townhouse"));
         // The street is drawn as ground.
         assert!(overview.contains(svg::surface_fill(Surface::Ground)));
+        // So is the courtyard, an `outdoors` room.
+        let courtyard = &dungeon.rooms[dungeon.room_index("6").unwrap()];
+        let ground = View::overview(&dungeon).ground;
+        assert!(courtyard.squares.is_subset(&ground));
     }
 }

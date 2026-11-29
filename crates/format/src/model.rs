@@ -38,6 +38,8 @@ pub struct Room {
     /// Where the room's number goes, relative to the room.
     pub label: Option<Point>,
     pub battle: bool,
+    /// Open to the sky (`outdoors`): drawn as ground rather than floor.
+    pub outdoors: bool,
     /// Squares shown around the room on its battle maps.
     pub margin: i32,
     pub contents: Contents,

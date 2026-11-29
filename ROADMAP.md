@@ -17,6 +17,7 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Objects: pillar, statue, altar, chest, trap, stairs, brazier, well, fountain, throne, table, bed, crate, barrel, text
 - [x] Interior walls along grid lines
 - [x] Open ground outside buildings (`outside`)
+- [x] Rooms open to the sky, like courtyards (`outdoors`)
 - [x] Tokens with allegiance (enemy/ally/npc/neutral), PF sizes, hidden flag
 - [x] Phases: one battle map per phase, each phase = base + its own content
 - [x] Room and map notes for the key

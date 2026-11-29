@@ -44,6 +44,13 @@ room 5 "Study" 18,2 10x6
   table 4,2 3x1 "Desk"
   chest 5,4 "Strongbox" hidden
 
+# `outdoors` opens a room to the sky: the courtyard is drawn as ground, but
+# keeps its walls, unlike `outside`.
+room 6 "Courtyard" 28,8 8x12 outdoors
+  note "A paved court behind the dining room. The gate to the street is ajar."
+  door south@1 double width=2
+  fountain 3,4 2x2
+
 # A back passage joins the kitchen and the study; the hall opens onto it.
 corridor 4.south@8 -> 5.south@2 width=2
 corridor 1.north@3 -> 15,8 width=2
@@ -51,3 +58,4 @@ corridor 1.north@3 -> 15,8 width=2
 door 12,15 v width=2
 door 20,15 v width=2
 door 5.south@2 width=2
+door 3.east@3

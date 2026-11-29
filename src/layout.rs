@@ -28,7 +28,7 @@ pub enum Owner {
 pub enum Surface {
     /// Indoor floor: rooms and corridors.
     Floor,
-    /// Open ground under the sky: `outside` areas.
+    /// Open ground under the sky: `outside` areas and `outdoors` rooms.
     Ground,
 }
 
@@ -178,6 +178,7 @@ impl Dungeon {
     pub fn surface(&self, owner: Owner) -> Surface {
         match owner {
             Owner::Outside => Surface::Ground,
+            Owner::Room(index) if self.map.rooms[index].outdoors => Surface::Ground,
             Owner::Room(_) | Owner::Corridor => Surface::Floor,
         }
     }
