@@ -274,7 +274,7 @@ room 1 "Lair" 0,0 8x8
 KIND SHAPE ["LABEL"] [FLAGS]
 ```
 
-Puts terrain or an object on the map. *Allowed:* not indented; indented under a `room` line; indented under a `phase` line. The line starts with the kind itself. SHAPE is any of the *Shapes* except `cells`, and `all` only for terrain in a room or phase; objects fill the shape's bounding box. LABEL is a caption, shown on GM maps only (except for `text`).
+Puts terrain or an object on the map. *Allowed:* not indented; indented under a `room` line; indented under a `phase` line. The line starts with the kind itself. SHAPE is any of the *Shapes* except `cells`; objects fill the shape's bounding box. LABEL is a caption, shown on GM maps only (except for `text`).
 
 | Kind | Layer | Meaning |
 |---|---|---|
