@@ -753,6 +753,23 @@ mod tests {
     }
 
     #[test]
+    fn the_room_number_stays_off_a_terrain_caption() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 6x4\n  water 0,0 6x2 \"Pool\"\n");
+        let room = &dungeon.rooms[0];
+        let water = room.contents.features[0].shape.bounds().unwrap();
+        let caption_row = water.bottom() - 1;
+        assert_ne!(room.label.y, caption_row, "{:?}", room.label);
+    }
+
+    #[test]
+    fn the_room_number_stays_off_a_void_that_fills_the_room() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 3x3\n  void all\n");
+        let room = &dungeon.rooms[0];
+        let void = room.contents.features[0].shape.squares();
+        assert!(!void.contains(&room.label), "{:?}", room.label);
+    }
+
+    #[test]
     fn round_room_gets_a_stub() {
         let dungeon = dungeon(
             "room 1 \"A\" circle 5,5 r3\nroom 2 \"B\" 12,2 2x2\ncorridor 1.east@0 -> 2.west@0\n",

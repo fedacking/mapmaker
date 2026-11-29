@@ -975,4 +975,24 @@ mod tests {
         ];
         assert_eq!(runs, expected);
     }
+
+    /// A caption on `all` terrain in a `cells` room sits in the lowest row
+    /// that has squares, not in the rock rows below it.
+    #[test]
+    fn caption_on_all_terrain_sits_in_the_last_row_with_squares() {
+        let source = "room 1 \"Pit\" cells 0,0 battle\n  |#....#\n  |#....#\n  |######\n  void all \"drop\"\n";
+        let dungeon = crate::layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let focus = Focus {
+            room: 0,
+            phase: None,
+        };
+        let view = View::battle(&dungeon, focus, Audience::Gm);
+        let void = view
+            .features
+            .iter()
+            .find(|feature| feature.kind == FeatureKind::Void)
+            .unwrap();
+        let caption = terrain_caption(void).unwrap().to_string();
+        assert!(caption.contains("y=\"1.65\""), "{caption}");
+    }
 }

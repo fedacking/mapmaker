@@ -726,6 +726,15 @@ corridor 1.east@2 -> 2.west@1 width=2
     }
 
     #[test]
+    fn a_missing_outside_shape_offers_only_shapes_outside_accepts() {
+        let errors = parse("outside\n").unwrap_err();
+        let message = &errors[0].message;
+        assert!(message.contains("a shape"), "{errors:?}");
+        assert!(!message.contains("`all`"), "{errors:?}");
+        assert!(!message.contains("`cells`"), "{errors:?}");
+    }
+
+    #[test]
     fn misplaced_keywords_say_where_they_go() {
         let errors =
             parse("label 1,1\nroom 1 \"A\" 0,0 3x3\n  room 2 \"B\" 5,5 1x1\n").unwrap_err();
