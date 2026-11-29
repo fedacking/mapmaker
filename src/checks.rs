@@ -236,6 +236,30 @@ mod tests {
     }
 
     #[test]
+    fn a_second_label_in_a_room_is_reported() {
+        let source = "room 1 \"Hall\" 0,0 4x4\n  label 1,1\n  label 2,2\n";
+        let diagnostics = match parse(source).and_then(lay_out) {
+            Ok(dungeon) => dungeon.warnings,
+            Err(errors) => errors,
+        };
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("label")),
+            "{diagnostics:?}"
+        );
+    }
+
+    #[test]
+    fn warns_about_a_label_on_an_object() {
+        let found = warnings("room 1 \"Hall\" 0,0 6x6\n  chest 2,2\n  label 2,2\n");
+        assert!(
+            found.iter().any(|warning| warning.contains("label")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn warns_when_a_corridor_cuts_through_a_room() {
         let found = warnings(
             "room 1 \"A\" 0,0 2x2\nroom 2 \"B\" 10,0 2x2\nroom 3 \"C\" 5,0 2x2\ncorridor 1.east@0 -> 2.west@0\n",

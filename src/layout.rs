@@ -699,6 +699,21 @@ mod tests {
     }
 
     #[test]
+    fn room_number_stays_out_of_the_bend_of_a_narrow_l() {
+        // Arms two squares wide: no square has all eight neighbours on the floor.
+        let dungeon = dungeon("room 1 \"Corner\" poly 0,0 6,0 6,2 2,2 2,6 0,6\n");
+        let room = &dungeon.rooms[0];
+        let inner_corner = Point::new(2, 2);
+        let touches_inner_corner = (inner_corner.x - 1..=inner_corner.x).contains(&room.label.x)
+            && (inner_corner.y - 1..=inner_corner.y).contains(&room.label.y);
+        assert!(
+            !touches_inner_corner,
+            "label {:?} touches the bend at {:?}",
+            room.label, inner_corner
+        );
+    }
+
+    #[test]
     fn offsets_past_the_wall_are_errors() {
         let errors = lay_out(parse("room 1 \"A\" 0,0 4x4\ndoor 1.east@4\n").unwrap()).unwrap_err();
         assert!(errors[0].message.contains("from 0 to 3"));
