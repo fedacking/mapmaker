@@ -84,6 +84,10 @@ pub struct PlacedRoom {
     pub contents: Contents,
     /// In map coordinates.
     pub phases: Vec<Phase>,
+    /// Collapsed terrain covers every square: the room is out of play, so the
+    /// overview drops its number and the key lists it under "Closed". The
+    /// room's own contents and the top level count; phases don't.
+    pub closed: bool,
 }
 
 impl PlacedRoom {
@@ -188,7 +192,7 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
     let rooms: Vec<PlacedRoom> = map
         .rooms
         .iter()
-        .map(place_room)
+        .map(|room| place_room(room, &map.contents))
         .collect::<Result<_, _>>()
         .map_err(|error| vec![error])?;
     let mut errors = checks::duplicate_ids(&map);
@@ -243,7 +247,9 @@ fn outside_squares(map: &Map) -> BTreeSet<Point> {
         .collect()
 }
 
-fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
+/// The room in map coordinates. `top_level` is the map's own contents, which
+/// can close the room by covering it with collapsed terrain.
+fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnostic> {
     let squares: BTreeSet<Point> = room.shape.squares().into_iter().collect();
     let bounds = room
         .shape
@@ -267,13 +273,27 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
             ..phase.clone()
         })
         .collect();
+    let closed = is_closed(&squares, &contents, top_level);
     Ok(PlacedRoom {
         squares,
         bounds,
         label,
         contents,
         phases,
+        closed,
     })
+}
+
+/// Whether collapsed terrain, from the room's own contents or the top level,
+/// covers every one of the room's squares.
+fn is_closed(squares: &BTreeSet<Point>, own: &Contents, top_level: &Contents) -> bool {
+    let collapsed: BTreeSet<Point> = [own, top_level]
+        .into_iter()
+        .flat_map(|contents| &contents.features)
+        .filter(|feature| feature.kind == FeatureKind::Collapsed)
+        .flat_map(|feature| feature.shape.squares())
+        .collect();
+    squares.is_subset(&collapsed)
 }
 
 /// A room's or phase's contents in map coordinates: moved by the room's
@@ -751,6 +771,21 @@ mod tests {
         let room = &dungeon.rooms[0];
         let void = room.contents.features[0].shape.squares();
         assert!(!void.contains(&room.label), "{:?}", room.label);
+    }
+
+    fn closed(source: &str) -> bool {
+        dungeon(source).rooms[0].closed
+    }
+
+    #[test]
+    fn a_room_full_of_collapse_is_closed() {
+        assert!(closed("room 1 \"A\" circle 5,5 r3\n  collapsed all\n"));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x3\n"));
+        assert!(closed("room 1 \"A\" 2,2 4x4\ncollapsed 0,0 8x8\n"));
+        assert!(!closed(
+            "room 1 \"A\" 0,0 4x4\n  phase \"Cave-in\"\n    collapsed all\n"
+        ));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n"));
     }
 
     #[test]

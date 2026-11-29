@@ -270,6 +270,22 @@ mod tests {
         assert!(overview.contains("fill=\"url(#collapsed)\""), "{overview}");
     }
 
+    /// Where `text` first appears in `document`.
+    fn offset(document: &str, text: &str) -> usize {
+        document
+            .find(text)
+            .unwrap_or_else(|| panic!("no {text:?} in {document}"))
+    }
+
+    #[test]
+    fn the_key_lists_closed_rooms_last_under_closed() {
+        let source = "room 1 \"Office\" 0,0 3x2\n  collapsed all\nroom 2 \"Hall\" 3,0 4x2\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(offset(&overview, "2. Hall") < offset(&overview, "Closed"));
+        assert!(offset(&overview, "Closed") < offset(&overview, "1. Office"));
+    }
+
     #[test]
     fn townhouse_renders_cleanly() {
         let source = include_str!("../examples/townhouse.dungeon");

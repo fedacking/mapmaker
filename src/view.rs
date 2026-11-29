@@ -250,11 +250,14 @@ fn outer_squares(rooms: &[PlacedRoom], door: &PlacedDoor) -> Vec<Point> {
         .collect()
 }
 
+/// Where each room's number goes. Closed rooms have none: they are out of
+/// play, and the key lists them apart.
 fn room_labels(dungeon: &Dungeon) -> Vec<RoomLabel> {
     dungeon
         .rooms
         .iter()
         .zip(&dungeon.map.rooms)
+        .filter(|(placed, _)| !placed.closed)
         .map(|(placed, room)| RoomLabel {
             square: placed.label,
             id: room.id.clone(),
@@ -397,6 +400,18 @@ mod tests {
         let view = overview("room 1 \"Yard\" 0,0 2x2 outdoors\nroom 2 \"Hall\" 2,0 2x2\n");
         let yard = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| Point::new(x, y));
         assert_eq!(view.ground, BTreeSet::from(yard));
+    }
+
+    #[test]
+    fn closed_rooms_have_no_number() {
+        let view =
+            overview("room 1 \"Hall\" 0,0 4x4\nroom 2 \"Office\" 4,0 4x4\n  collapsed all\n");
+        let ids: Vec<&str> = view
+            .room_labels
+            .iter()
+            .map(|label| label.id.as_str())
+            .collect();
+        assert_eq!(ids, ["1"]);
     }
 
     #[test]

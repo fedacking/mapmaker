@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mapmaker_format::grid::{Point, Rect};
-use mapmaker_format::model::{Allegiance, Feature, Token};
+use mapmaker_format::model::{Allegiance, Feature, Room, Token};
 use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer, Orientation, Side};
 use strum::IntoEnumIterator;
 use svg::Document;
@@ -853,49 +853,82 @@ fn room_numbers(view: &View) -> Group {
 }
 
 const KEY_WIDTH: f32 = 18.0;
+/// How many characters of a note fit on one line of the key.
+const KEY_CHARACTERS_PER_LINE: usize = (KEY_WIDTH / (0.48 * 0.5)) as usize;
 
-/// The room key beside the overview, and the y coordinate below its last line.
+/// The room key beside the overview, and the y coordinate below its last line:
+/// the map's notes, the rooms in play, then closed rooms under their own
+/// heading.
 fn room_key(dungeon: &Dungeon, left: f32, top: f32) -> (Group, f32) {
-    let characters_per_line = (KEY_WIDTH / (0.48 * 0.5)) as usize;
-    let mut group = Group::new().add(text("Key", left, top, 0.75).set("font-weight", "bold"));
+    let mut lines = vec![text("Key", left, top, 0.75).set("font-weight", "bold")];
     let mut y = top + 1.0;
     for note in &dungeon.map.notes {
-        for line in wrap(note, characters_per_line) {
-            group = group.add(text(&line, left, y, 0.48).set("font-style", "italic"));
+        for line in wrap(note, KEY_CHARACTERS_PER_LINE) {
+            lines.push(text(&line, left, y, 0.48).set("font-style", "italic"));
             y += 0.65;
         }
         y += 0.3;
     }
-    for room in &dungeon.map.rooms {
-        group = group.add(
-            text(&format!("{}. {}", room.id, room.name), left, y, 0.58).set("font-weight", "bold"),
+    let (closed, open): (Vec<_>, Vec<_>) = dungeon
+        .map
+        .rooms
+        .iter()
+        .zip(&dungeon.rooms)
+        .partition(|(_, placed)| placed.closed);
+    for (room, _) in open {
+        y = room_entry(&mut lines, room, INK, left, y);
+    }
+    if !closed.is_empty() {
+        lines.push(
+            text("Closed", left, y, 0.58)
+                .set("font-weight", "bold")
+                .set("fill", MUTED),
         );
         y += 0.75;
-        for line in room
-            .contents
-            .notes
-            .iter()
-            .flat_map(|note| wrap(note, characters_per_line))
-        {
-            group = group.add(text(&line, left + 0.4, y, 0.48));
-            y += 0.62;
-        }
-        if room.has_battle_map() {
-            let summary = match room.phases.len() {
-                0 => "Battle map".to_string(),
-                1 => "Battle map, 1 phase".to_string(),
-                phases => format!("Battle map, {phases} phases"),
-            };
-            group = group.add(
-                text(&summary, left + 0.4, y, 0.42)
-                    .set("font-style", "italic")
-                    .set("fill", MUTED),
-            );
-            y += 0.6;
-        }
-        y += 0.35;
     }
+    for (room, _) in closed {
+        y = room_entry(&mut lines, room, MUTED, left, y);
+    }
+    let group = lines
+        .into_iter()
+        .fold(Group::new(), |group, line| group.add(line));
     (group, y)
+}
+
+/// Adds one room's lines to the key, starting at `top`: its number and name in
+/// `colour`, its notes, and whether it has a battle map. Returns the y below
+/// them.
+fn room_entry(lines: &mut Vec<Text>, room: &Room, colour: &str, left: f32, top: f32) -> f32 {
+    let mut y = top;
+    lines.push(
+        text(&format!("{}. {}", room.id, room.name), left, y, 0.58)
+            .set("font-weight", "bold")
+            .set("fill", colour),
+    );
+    y += 0.75;
+    for line in room
+        .contents
+        .notes
+        .iter()
+        .flat_map(|note| wrap(note, KEY_CHARACTERS_PER_LINE))
+    {
+        lines.push(text(&line, left + 0.4, y, 0.48).set("fill", colour));
+        y += 0.62;
+    }
+    if room.has_battle_map() {
+        let summary = match room.phases.len() {
+            0 => "Battle map".to_string(),
+            1 => "Battle map, 1 phase".to_string(),
+            phases => format!("Battle map, {phases} phases"),
+        };
+        lines.push(
+            text(&summary, left + 0.4, y, 0.42)
+                .set("font-style", "italic")
+                .set("fill", MUTED),
+        );
+        y += 0.6;
+    }
+    y + 0.35
 }
 
 /// Column letters above the map and row numbers to its left.
