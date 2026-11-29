@@ -123,6 +123,20 @@ pub enum Keyword {
     #[strum(message = "corridor WAYPOINT -> WAYPOINT [-> WAYPOINT ...] [width=N]")]
     Corridor,
 
+    /// Marks open ground outside any building: a street, a yard, a field. It is
+    /// drawn as ground instead of rock, so doors and corridors can open onto it.
+    /// Rooms and corridors cover it, so one `outside` area can lie under a whole
+    /// building. SHAPE is one of the *Shapes* (not `cells`), in map coordinates.
+    /// Where the ground meets rock there is no wall; draw a `wall` for a fence.
+    ///
+    /// ```dungeon
+    /// outside 0,0 18x12
+    /// room 1 "Lobby" 4,2 8x6
+    ///   door south@3 double width=2
+    /// ```
+    #[strum(message = "outside SHAPE")]
+    Outside,
+
     /// Puts a door in a wall. The first form uses a *Wall spot*; inside a room
     /// the room id may be left out (`door east@2`). The second form puts it on
     /// the grid line starting at corner X,Y, running down (`v`) or right
@@ -174,7 +188,11 @@ impl Keyword {
     pub fn places(self) -> &'static [Place] {
         use Place::*;
         match self {
-            Keyword::Map | Keyword::Scale | Keyword::Room | Keyword::Corridor => &[Top],
+            Keyword::Map
+            | Keyword::Scale
+            | Keyword::Room
+            | Keyword::Corridor
+            | Keyword::Outside => &[Top],
             Keyword::Label | Keyword::Phase => &[Room],
             Keyword::Door => &[Top, Room],
             Keyword::Token => &[Room, Phase],

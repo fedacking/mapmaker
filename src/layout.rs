@@ -11,13 +11,15 @@ use mapmaker_format::vocab::{DoorKind, FeatureLayer, Orientation, Side};
 
 use crate::checks;
 
-/// Who a floor square belongs to. Walls are drawn between squares with
+/// Who an open square belongs to. Walls are drawn between squares with
 /// different owners, so two rooms side by side keep the wall between them,
 /// while corridors that touch merge into one passage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
     Room(usize),
     Corridor,
+    /// Open ground from `outside` lines that no room or corridor covers.
+    Outside,
 }
 
 /// One square's length of grid line: the edge between two neighbouring squares.
@@ -123,6 +125,8 @@ pub struct Dungeon {
     pub rooms: Vec<PlacedRoom>,
     pub corridors: Vec<PlacedCorridor>,
     pub doors: Vec<PlacedDoor>,
+    /// Squares of every `outside` area, whether or not a room covers them.
+    pub outside: BTreeSet<Point>,
     pub warnings: Vec<Diagnostic>,
 }
 
@@ -131,9 +135,11 @@ impl Dungeon {
         self.map.rooms.iter().position(|room| room.id == id)
     }
 
-    /// Every floor square and its owner, leaving out corridors for which
-    /// `hide` is true. Where rooms overlap, the earlier room owns the square.
+    /// Every open square and its owner, leaving out corridors for which
+    /// `hide` is true. Rooms cover corridors, and both cover `outside`
+    /// ground. Where rooms overlap, the earlier room owns the square.
     pub fn floor(&self, hide: impl Fn(&PlacedCorridor) -> bool) -> BTreeMap<Point, Owner> {
+        let outside_squares = self.outside.iter().map(|square| (*square, Owner::Outside));
         let corridors = self.corridors.iter().filter(|corridor| !hide(corridor));
         let corridor_squares = corridors.flat_map(|corridor| {
             corridor
@@ -152,7 +158,10 @@ impl Dungeon {
                     .map(move |square| (*square, Owner::Room(index)))
             });
         // Later entries win when collecting, so rooms go last, earliest room last of all.
-        corridor_squares.chain(room_squares).collect()
+        outside_squares
+            .chain(corridor_squares)
+            .chain(room_squares)
+            .collect()
     }
 }
 
@@ -194,15 +203,25 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
         return Err(errors);
     }
     doors.extend(openings);
+    let outside = outside_squares(&map);
     let mut dungeon = Dungeon {
         map,
         rooms,
         corridors,
         doors,
+        outside,
         warnings: Vec::new(),
     };
     dungeon.warnings = checks::warnings(&dungeon);
     Ok(dungeon)
+}
+
+/// Every square of every `outside` area.
+fn outside_squares(map: &Map) -> BTreeSet<Point> {
+    map.outside
+        .iter()
+        .flat_map(|outside| outside.shape.squares())
+        .collect()
 }
 
 fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
@@ -655,6 +674,15 @@ mod tests {
                 (Point::new(10, 8), Orientation::Vertical)
             ]
         );
+    }
+
+    #[test]
+    fn rooms_cover_outside_ground() {
+        let dungeon = dungeon("outside 0,0 10x10\nroom 1 \"A\" 2,2 3x3\n");
+        let floor = dungeon.floor(|_| false);
+        assert_eq!(floor.get(&Point::new(2, 2)), Some(&Owner::Room(0)));
+        assert_eq!(floor.get(&Point::new(0, 0)), Some(&Owner::Outside));
+        assert_eq!(floor.get(&Point::new(12, 0)), None);
     }
 
     #[test]

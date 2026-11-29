@@ -22,6 +22,7 @@ After the keyword come its required words, then an optional "TEXT", then flags a
 - [`label`](#label)
 - [`phase`](#phase)
 - [`corridor`](#corridor)
+- [`outside`](#outside)
 - [`door`](#door)
 - [`wall`](#wall)
 - [`token`](#token)
@@ -176,6 +177,26 @@ room 1 "Stair" 0,0 6x6
 room 2 "Guard Post" 10,4 6x5
 corridor 1.east@2 -> 2.west@2
 corridor 1.south@2 -> 3,9 -> 12,9 -> 2.south@2 width=2
+```
+
+### outside
+
+```text
+outside SHAPE
+```
+
+*Allowed:* not indented.
+
+Marks open ground outside any building: a street, a yard, a field. It is
+drawn as ground instead of rock, so doors and corridors can open onto it.
+Rooms and corridors cover it, so one `outside` area can lie under a whole
+building. SHAPE is one of the *Shapes* (not `cells`), in map coordinates.
+Where the ground meets rock there is no wall; draw a `wall` for a fence.
+
+```dungeon
+outside 0,0 18x12
+room 1 "Lobby" 4,2 8x6
+  door south@3 double width=2
 ```
 
 ### door

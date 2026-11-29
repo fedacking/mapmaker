@@ -136,7 +136,7 @@ fn doors_onto_rock(dungeon: &Dungeon, floor: &BTreeMap<Point, Owner>) -> Vec<Dia
         .map(|door| {
             Diagnostic::new(
                 door.line,
-                "door opens onto solid rock; add a corridor or a room on the other side",
+                "door opens onto solid rock; add a corridor, a room or `outside` ground on the other side",
             )
         })
         .collect()
@@ -191,6 +191,15 @@ mod tests {
             found
                 .iter()
                 .any(|warning| warning.contains("outside room 1")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn doors_onto_outside_ground_are_fine() {
+        let found = warnings("room 1 \"A\" 0,0 4x4\ndoor 1.south@1\noutside 0,4 4x2\n");
+        assert!(
+            !found.iter().any(|warning| warning.contains("solid rock")),
             "{found:?}"
         );
     }

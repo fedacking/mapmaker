@@ -14,6 +14,8 @@ pub struct Map {
     pub corridors: Vec<Corridor>,
     /// Doors written at the top level. Doors written inside a room are in `Room::doors`.
     pub doors: Vec<Door>,
+    /// Open ground from `outside` lines, in map coordinates.
+    pub outside: Vec<Outside>,
     /// Features and walls outside any room, in map coordinates.
     pub contents: Contents,
 }
@@ -53,6 +55,13 @@ impl Room {
     pub fn all_contents(&self) -> impl Iterator<Item = &Contents> {
         std::iter::once(&self.contents).chain(self.phases.iter().map(|phase| &phase.contents))
     }
+}
+
+/// Open ground outside any room, from an `outside` line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outside {
+    pub shape: Shape,
+    pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
