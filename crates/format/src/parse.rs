@@ -719,6 +719,18 @@ corridor 1.east@2 -> 2.west@1 width=2
     }
 
     #[test]
+    fn percent_in_a_cells_row_is_collapsed() {
+        let map = parse("room 1 \"Cave\" cells 0,0\n  |.%.\n").unwrap();
+        let Shape::Cells { rows, .. } = &map.rooms[0].shape else {
+            panic!("{:?}", map.rooms[0].shape);
+        };
+        assert_eq!(
+            rows[0],
+            [CellChar::Floor, CellChar::Collapsed, CellChar::Floor]
+        );
+    }
+
+    #[test]
     fn a_missing_shape_lists_every_shape_keyword() {
         let errors = parse("water\n").unwrap_err();
         let expected = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`, `cells`, `all`)";

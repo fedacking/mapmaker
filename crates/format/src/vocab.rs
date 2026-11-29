@@ -213,7 +213,7 @@ pub const FEATURE_PLACES: &[Place] = &[Place::Top, Place::Room, Place::Phase];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, AsRefStr)]
 #[strum(serialize_all = "lowercase")]
 pub enum FeatureLayer {
-    /// Drawn under everything else; the grid shows through.
+    /// Drawn under objects; the grid shows through, except over `collapsed`.
     Terrain,
     /// Drawn on top of terrain.
     Object,
@@ -237,6 +237,12 @@ pub enum FeatureKind {
     /// double-height hall: a drop you can see across. Unlike `pit`, the floor
     /// below is in view, so it is drawn pale with a dashed edge.
     Void,
+    /// Collapsed or closed-off space: a cave-in, a sealed wing, anything out
+    /// of play. Nothing crosses it and it blocks sight, so it is drawn dark and
+    /// dense over the grid. A room it fills completely (`collapsed all`) is
+    /// closed: the overview drops its number and the key lists it under
+    /// Closed.
+    Collapsed,
     /// Lava.
     Lava,
     /// Mud.
@@ -279,7 +285,9 @@ impl FeatureKind {
     pub fn layer(self) -> FeatureLayer {
         use FeatureKind::*;
         match self {
-            Water | Deep | Rubble | Pit | Void | Lava | Mud | Ice => FeatureLayer::Terrain,
+            Water | Deep | Rubble | Pit | Void | Collapsed | Lava | Mud | Ice => {
+                FeatureLayer::Terrain
+            }
             _ => FeatureLayer::Object,
         }
     }
@@ -471,6 +479,9 @@ pub enum CellChar {
     /// Floor open to the level below (`void`).
     #[strum(serialize = "v")]
     Void,
+    /// Part of the room, but collapsed (`collapsed`).
+    #[strum(serialize = "%")]
+    Collapsed,
     /// Floor with a pillar.
     #[strum(serialize = "O")]
     Pillar,
@@ -490,6 +501,7 @@ impl CellChar {
             CellChar::Rubble => Some(FeatureKind::Rubble),
             CellChar::Pit => Some(FeatureKind::Pit),
             CellChar::Void => Some(FeatureKind::Void),
+            CellChar::Collapsed => Some(FeatureKind::Collapsed),
             CellChar::Pillar => Some(FeatureKind::Pillar),
         }
     }

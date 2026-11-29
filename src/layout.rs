@@ -399,10 +399,11 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
 }
 
 /// Terrain the room's number is not put on, because a number there would
-/// read as standing in it: a `void` is a drop. `pit` is left out so that
-/// existing maps keep their numbers where they are.
+/// read as standing in it: a `void` is a drop, and `collapsed` space is out of
+/// play. `pit` is left out so that existing maps keep their numbers where
+/// they are.
 fn keeps_number_off(kind: FeatureKind) -> bool {
-    matches!(kind, FeatureKind::Void)
+    matches!(kind, FeatureKind::Void | FeatureKind::Collapsed)
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG

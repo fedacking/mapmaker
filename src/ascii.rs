@@ -151,6 +151,7 @@ fn feature_glyph(kind: FeatureKind) -> char {
         FeatureKind::Rubble => ':',
         FeatureKind::Pit => '_',
         FeatureKind::Void => 'v',
+        FeatureKind::Collapsed => '%',
         FeatureKind::Lava => '!',
         FeatureKind::Mud => ',',
         FeatureKind::Ice => '-',

@@ -201,18 +201,21 @@ fn wall_runs<'e>(edges: impl IntoIterator<Item = &'e Edge>) -> Vec<(Point, Point
         .collect()
 }
 
-/// The dungeon itself: floor, terrain, grid, terrain edges, walls, terrain
-/// captions, objects, doors and tokens, clipped to the view's area. Terrain
-/// edges and captions go straight into their groups, so a map without them
-/// draws exactly what it did before they existed.
+/// The dungeon itself: floor, terrain, grid, terrain drawn over the grid,
+/// terrain edges, walls, terrain captions, objects, doors and tokens, clipped
+/// to the view's area. Terrain, its edges and its captions go straight into
+/// their groups, so a map without the newer kinds draws exactly what it did
+/// before they existed.
 fn map(view: &View, grid_colour: &str) -> Group {
     let rock = Group::new()
         .add(definitions(view))
         .add(rectangle(view.area).set("fill", "url(#hatch)"));
-    let on_floor = terrain_edges(view).into_iter().fold(
-        terrain(view).add(grid(view.area, grid_colour)),
-        |group, edge| group.add(edge),
-    );
+    let on_floor = terrain(view, false)
+        .into_iter()
+        .chain([grid(view.area, grid_colour)])
+        .chain(terrain(view, true))
+        .chain(terrain_edges(view))
+        .fold(Group::new(), |group, path| group.add(path));
     let walled = surfaces(view)
         .into_iter()
         .fold(rock, |group, surface| group.add(surface))
@@ -302,15 +305,47 @@ fn definitions(view: &View) -> Definitions {
         .add(pebble(0.12, 0.15, 0.06))
         .add(pebble(0.37, 0.33, 0.08))
         .add(pebble(0.2, 0.42, 0.04));
-    Definitions::new()
-        .add(hatch)
-        .add(rubble)
+    let patterns = Definitions::new().add(hatch).add(rubble);
+    let shows_collapse = view
+        .features
+        .iter()
+        .any(|feature| feature.kind == FeatureKind::Collapsed);
+    let patterns = if shows_collapse {
+        patterns.add(collapsed_pattern())
+    } else {
+        patterns
+    };
+    patterns
         .add(
             ClipPath::new()
                 .set("id", "floor")
                 .add(Path::new().set("d", squares_path(view.floor.keys()))),
         )
         .add(ClipPath::new().set("id", "area").add(rectangle(view.area)))
+}
+
+/// The dense cross-hatch over `collapsed` space. It is defined only on maps
+/// that show some, so other maps stay as they were.
+fn collapsed_pattern() -> Pattern {
+    Pattern::new()
+        .set("id", "collapsed")
+        .set("patternUnits", "userSpaceOnUse")
+        .set("width", 0.3)
+        .set("height", 0.3)
+        .set("patternTransform", "rotate(45)")
+        .add(collapsed_line(0.0, 0.3))
+        .add(collapsed_line(0.3, 0.0))
+}
+
+/// One line of the `collapsed` cross-hatch, from the pattern's corner.
+fn collapsed_line(x2: f32, y2: f32) -> Line {
+    Line::new()
+        .set("x1", 0)
+        .set("y1", 0)
+        .set("x2", x2)
+        .set("y2", y2)
+        .set("stroke", "#4a443c")
+        .set("stroke-width", 0.05)
 }
 
 fn pebble(x: f32, y: f32, radius: f32) -> Circle {
@@ -321,19 +356,22 @@ fn pebble(x: f32, y: f32, radius: f32) -> Circle {
         .set("fill", "#7d7363")
 }
 
-fn terrain(view: &View) -> Group {
+/// The fill, then the pattern if any, of each terrain feature drawn under the
+/// grid, or of each drawn over it.
+fn terrain(view: &View, over_grid: bool) -> Vec<Path> {
     view.features
         .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Terrain)
-        .fold(Group::new(), |group, feature| {
+        .filter(|feature| terrain_style(feature.kind).over_grid == over_grid)
+        .flat_map(|feature| {
             let shape = Path::new().set("d", squares_path(&feature.shape.squares()));
             let style = terrain_style(feature.kind);
-            let group = group.add(shape.clone().set("fill", style.fill));
-            match style.pattern {
-                Some(pattern) => group.add(shape.set("fill", pattern)),
-                None => group,
-            }
+            let pattern = style
+                .pattern
+                .map(|pattern| shape.clone().set("fill", pattern));
+            std::iter::once(shape.set("fill", style.fill)).chain(pattern)
         })
+        .collect()
 }
 
 /// How a terrain kind is drawn.
@@ -342,6 +380,8 @@ struct TerrainStyle {
     /// Drawn over the fill.
     pattern: Option<&'static str>,
     edge: TerrainEdge,
+    /// Drawn over the grid, hiding it: space nobody can stand in has no squares.
+    over_grid: bool,
 }
 
 /// The line drawn around the outside of a terrain kind's squares, over the
@@ -351,24 +391,28 @@ enum TerrainEdge {
     None,
     /// A drop you can see across, like a `void`.
     Dashed,
+    /// The face of space nobody enters, like `collapsed`.
+    Solid,
 }
 
 fn terrain_style(kind: FeatureKind) -> TerrainStyle {
-    let (fill, pattern, edge) = match kind {
-        FeatureKind::Water => ("#b9d9e6", None, TerrainEdge::None),
-        FeatureKind::Deep => ("#7fb0cc", None, TerrainEdge::None),
-        FeatureKind::Rubble => ("#e7e0d0", Some("url(#rubble)"), TerrainEdge::None),
-        FeatureKind::Pit => ("#2e2b28", None, TerrainEdge::None),
-        FeatureKind::Void => ("#cbd3d9", None, TerrainEdge::Dashed),
-        FeatureKind::Lava => ("#e2763d", None, TerrainEdge::None),
-        FeatureKind::Mud => ("#b39672", None, TerrainEdge::None),
-        FeatureKind::Ice => ("#e3f1f6", None, TerrainEdge::None),
-        _ => ("#dddddd", None, TerrainEdge::None),
+    let (fill, pattern, edge, over_grid) = match kind {
+        FeatureKind::Water => ("#b9d9e6", None, TerrainEdge::None, false),
+        FeatureKind::Deep => ("#7fb0cc", None, TerrainEdge::None, false),
+        FeatureKind::Rubble => ("#e7e0d0", Some("url(#rubble)"), TerrainEdge::None, false),
+        FeatureKind::Pit => ("#2e2b28", None, TerrainEdge::None, false),
+        FeatureKind::Void => ("#cbd3d9", None, TerrainEdge::Dashed, false),
+        FeatureKind::Collapsed => ("#a59b8a", Some("url(#collapsed)"), TerrainEdge::Solid, true),
+        FeatureKind::Lava => ("#e2763d", None, TerrainEdge::None, false),
+        FeatureKind::Mud => ("#b39672", None, TerrainEdge::None, false),
+        FeatureKind::Ice => ("#e3f1f6", None, TerrainEdge::None, false),
+        _ => ("#dddddd", None, TerrainEdge::None, false),
     };
     TerrainStyle {
         fill,
         pattern,
         edge,
+        over_grid,
     }
 }
 
@@ -386,6 +430,10 @@ fn edge_stroke(edge: TerrainEdge) -> Option<EdgeStroke> {
         TerrainEdge::Dashed => Some(EdgeStroke {
             width: 0.06,
             dashes: Some("0.25 0.15"),
+        }),
+        TerrainEdge::Solid => Some(EdgeStroke {
+            width: 0.08,
+            dashes: None,
         }),
     }
 }
@@ -522,6 +570,7 @@ fn object(feature: &Feature) -> Group {
         | FeatureKind::Rubble
         | FeatureKind::Pit
         | FeatureKind::Void
+        | FeatureKind::Collapsed
         | FeatureKind::Lava
         | FeatureKind::Mud
         | FeatureKind::Ice => Group::new(),

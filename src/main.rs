@@ -261,6 +261,16 @@ mod tests {
     }
 
     #[test]
+    fn a_choked_corridor_end_is_drawn_collapsed() {
+        let source = "room 1 \"A\" 0,0 4x4 battle\ncorridor 1.east@1 -> 9,1\ncollapsed 7,1 3x1\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.warnings.is_empty(), "{:?}", dungeon.warnings);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(overview.contains("id=\"collapsed\""), "{overview}");
+        assert!(overview.contains("fill=\"url(#collapsed)\""), "{overview}");
+    }
+
+    #[test]
     fn townhouse_renders_cleanly() {
         let source = include_str!("../examples/townhouse.dungeon");
         let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
