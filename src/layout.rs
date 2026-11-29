@@ -287,13 +287,17 @@ fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnosti
 /// Whether collapsed terrain, from the room's own contents or the top level,
 /// covers every one of the room's squares.
 fn is_closed(squares: &BTreeSet<Point>, own: &Contents, top_level: &Contents) -> bool {
-    let collapsed: BTreeSet<Point> = [own, top_level]
-        .into_iter()
+    squares.is_subset(&collapsed_squares(&[own, top_level]))
+}
+
+/// Every square that collapsed terrain in these contents covers.
+pub fn collapsed_squares(contents: &[&Contents]) -> BTreeSet<Point> {
+    contents
+        .iter()
         .flat_map(|contents| &contents.features)
         .filter(|feature| feature.kind == FeatureKind::Collapsed)
         .flat_map(|feature| feature.shape.squares())
-        .collect();
-    squares.is_subset(&collapsed)
+        .collect()
 }
 
 /// A room's or phase's contents in map coordinates: moved by the room's

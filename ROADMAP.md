@@ -34,7 +34,7 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Deterministic SVG output (stable diffs)
 
 ### Tooling
-- [x] `check`: errors with line numbers; warnings for overlapping rooms, contents outside rooms, doors onto rock, corridors through unrelated rooms
+- [x] `check`: errors with line numbers; warnings for overlapping rooms, contents outside rooms, doors onto rock, corridors through unrelated rooms, tokens in collapsed space
 - [x] `ascii`: terminal preview with coordinate rulers, per room and phase
 - [x] Reference manual (MANUAL.md) generated on build from the vocabulary enums' doc comments and the CLI help; `manual` command
 

@@ -39,7 +39,7 @@ door 3.east@7 secret
 
 Every statement, option and shape is documented in **[MANUAL.md](MANUAL.md)**, which `cargo build` generates from the code. Every keyword, flag and character is an enum in `crates/format/src/vocab.rs`, and its doc comment is its manual entry. The parser reads those enums, and the tests parse and lay out every example in the manual, so the manual can't drift from what the parser accepts. `mapmaker manual` prints the same text.
 
-Run `check` and `ascii` after every edit. `check` reports errors with line numbers. It also warns about overlapping rooms, contents outside their room, doors that open onto rock, and corridors that cut through rooms they don't connect. A door on a building's outer wall opens onto rock unless you mark the ground there with `outside` (a street, a yard); `examples/townhouse.dungeon` shows how.
+Run `check` and `ascii` after every edit. `check` reports errors with line numbers. It also warns about overlapping rooms, contents outside their room, doors that open onto rock, corridors that cut through rooms they don't connect, and tokens standing in `collapsed` space. A door on a building's outer wall opens onto rock unless you mark the ground there with `outside` (a street, a yard); `examples/townhouse.dungeon` shows how.
 
 ## Roadmap and bugs
 

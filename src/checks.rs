@@ -8,7 +8,8 @@ use mapmaker_format::grid::{Point, Rect, Size};
 use mapmaker_format::model::{Contents, Map, Wall};
 use mapmaker_format::vocab::DoorKind;
 
-use crate::layout::{Dungeon, Owner};
+use crate::layout::{Dungeon, Owner, PlacedRoom, collapsed_squares};
+use crate::view::token_rect;
 
 pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
     map.rooms
@@ -52,6 +53,7 @@ pub fn warnings(dungeon: &Dungeon) -> Vec<Diagnostic> {
     let mut warnings = overlapping_rooms(dungeon);
     warnings.extend(contents_outside_rooms(dungeon));
     warnings.extend(tokens_off_the_floor(dungeon, &floor));
+    warnings.extend(tokens_in_collapsed_space(dungeon));
     warnings.extend(doors_onto_rock(dungeon, &floor));
     warnings.extend(corridors_through_rooms(dungeon));
     warnings.sort_by_key(|warning| warning.line);
@@ -119,6 +121,55 @@ fn tokens_off_the_floor(dungeon: &Dungeon, floor: &BTreeMap<Point, Owner>) -> Ve
                 token.line,
                 format!("token {} is not entirely on floor", token.id),
             )
+        })
+        .collect()
+}
+
+/// Tokens standing where collapsed terrain is, on the map they appear on: a
+/// room's own tokens against the top level and the room, a phase's tokens
+/// against those and the phase. Doors and corridors that run into collapsed
+/// space are fine: that is how a passage looks blocked.
+fn tokens_in_collapsed_space(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .flat_map(|room| battle_scenes(&dungeon.map.contents, room))
+        .flat_map(|(scenery, cast)| tokens_in_collapse(&scenery, cast))
+        .collect()
+}
+
+/// For each map a room can have, the contents whose terrain it shows and the
+/// contents its tokens come from: the room itself, then each phase.
+fn battle_scenes<'a>(
+    top_level: &'a Contents,
+    room: &'a PlacedRoom,
+) -> Vec<(Vec<&'a Contents>, &'a Contents)> {
+    let base = (vec![top_level, &room.contents], &room.contents);
+    let phases = room.phases.iter().map(|phase| {
+        (
+            vec![top_level, &room.contents, &phase.contents],
+            &phase.contents,
+        )
+    });
+    std::iter::once(base).chain(phases).collect()
+}
+
+/// A warning for each of `cast`'s tokens on a square that `scenery` collapses.
+fn tokens_in_collapse(scenery: &[&Contents], cast: &Contents) -> Vec<Diagnostic> {
+    let collapsed = collapsed_squares(scenery);
+    cast.tokens
+        .iter()
+        .filter_map(|token| {
+            let square = token_rect(token)
+                .squares()
+                .find(|square| collapsed.contains(square))?;
+            Some(Diagnostic::new(
+                token.line,
+                format!(
+                    "token {} stands in collapsed space (square {square})",
+                    token.id
+                ),
+            ))
         })
         .collect()
 }
@@ -202,6 +253,25 @@ mod tests {
             !found.iter().any(|warning| warning.contains("solid rock")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn warns_about_tokens_in_collapsed_space() {
+        let found = warnings("room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x2\n  token G1 1,1\n");
+        assert_eq!(found, ["token G1 stands in collapsed space (square 1,1)"]);
+        // A phase's tokens meet the room's collapse; the room's tokens don't meet a phase's.
+        let found = warnings(
+            "room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x1\n  token G1 1,2\n  phase \"P\"\n    collapsed 0,2 4x2\n    token G2 2,0\n",
+        );
+        assert_eq!(found, ["token G2 stands in collapsed space (square 2,0)"]);
+    }
+
+    #[test]
+    fn doors_and_corridors_into_collapse_are_fine() {
+        let found = warnings(
+            "room 1 \"A\" 0,0 4x4\n  door east@1\nroom 2 \"B\" 4,0 4x4\n  collapsed all\nroom 3 \"C\" 12,0 4x4\ncorridor 2.east@2 -> 3.west@2\ncollapsed 8,2 4x1\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
