@@ -13,13 +13,23 @@ use crate::checks;
 
 /// Who an open square belongs to. Walls are drawn between squares with
 /// different owners, so two rooms side by side keep the wall between them,
-/// while corridors that touch merge into one passage.
+/// while corridors that touch merge into one passage. The exception is where
+/// `outside` ground meets rock: open ground just ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
     Room(usize),
     Corridor,
     /// Open ground from `outside` lines that no room or corridor covers.
     Outside,
+}
+
+/// What an open square is, as the maps draw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Surface {
+    /// Indoor floor: rooms and corridors.
+    Floor,
+    /// Open ground under the sky: `outside` areas.
+    Ground,
 }
 
 /// One square's length of grid line: the edge between two neighbouring squares.
@@ -162,6 +172,14 @@ impl Dungeon {
             .chain(corridor_squares)
             .chain(room_squares)
             .collect()
+    }
+
+    /// How a square with this owner is drawn.
+    pub fn surface(&self, owner: Owner) -> Surface {
+        match owner {
+            Owner::Outside => Surface::Ground,
+            Owner::Room(_) | Owner::Corridor => Surface::Floor,
+        }
     }
 }
 

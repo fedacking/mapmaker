@@ -1,6 +1,8 @@
 //! SVG output. Maps are drawn in grid units (one unit per square); the
 //! document's width and height scale that to pixels.
 
+use std::collections::BTreeMap;
+
 use mapmaker_format::grid::{Point, Rect};
 use mapmaker_format::model::{Allegiance, Feature, Token};
 use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer, Orientation, Side};
@@ -10,11 +12,12 @@ use svg::node::element::{
     Circle, ClipPath, Definitions, Group, Line, Path, Pattern, Rectangle, Text,
 };
 
-use crate::layout::{Dungeon, Edge, PlacedDoor};
+use crate::layout::{Dungeon, Edge, PlacedDoor, Surface};
 use crate::view::{Audience, Focus, View};
 
 const PAPER: &str = "#f3eee1";
 const FLOOR: &str = "#fdfcf8";
+const GROUND: &str = "#dde3c8";
 const INK: &str = "#26231f";
 const MUTED: &str = "#5c564c";
 const HATCH: &str = "#b9b19d";
@@ -200,14 +203,12 @@ fn wall_runs<'e>(edges: impl IntoIterator<Item = &'e Edge>) -> Vec<(Point, Point
 /// The dungeon itself: floor, terrain, grid, walls, objects, doors and tokens,
 /// clipped to the view's area.
 fn map(view: &View, grid_colour: &str) -> Group {
-    Group::new()
+    let rock = Group::new()
         .add(definitions(view))
-        .add(rectangle(view.area).set("fill", "url(#hatch)"))
-        .add(
-            Path::new()
-                .set("d", squares_path(view.floor.keys()))
-                .set("fill", FLOOR),
-        )
+        .add(rectangle(view.area).set("fill", "url(#hatch)"));
+    surfaces(view)
+        .into_iter()
+        .fold(rock, |group, surface| group.add(surface))
         .add(
             terrain(view)
                 .add(grid(view.area, grid_colour))
@@ -229,6 +230,38 @@ fn map(view: &View, grid_colour: &str) -> Group {
                 .fold(Group::new(), |group, token| group.add(token_disc(token))),
         )
         .set("clip-path", "url(#area)")
+}
+
+/// One filled path per surface the view has, floor first. They go straight
+/// into the map group, so a map with only floor draws exactly one path.
+fn surfaces(view: &View) -> Vec<Path> {
+    squares_by_surface(view)
+        .into_iter()
+        .map(|(surface, squares)| {
+            Path::new()
+                .set("d", squares_path(&squares))
+                .set("fill", surface_fill(surface))
+        })
+        .collect()
+}
+
+/// The view's open squares, grouped by surface, each group sorted row by row.
+fn squares_by_surface(view: &View) -> BTreeMap<Surface, Vec<Point>> {
+    let mut by_surface: BTreeMap<Surface, Vec<Point>> = BTreeMap::new();
+    for square in view.floor.keys() {
+        by_surface
+            .entry(view.surface(*square))
+            .or_default()
+            .push(*square);
+    }
+    by_surface
+}
+
+fn surface_fill(surface: Surface) -> &'static str {
+    match surface {
+        Surface::Floor => FLOOR,
+        Surface::Ground => GROUND,
+    }
 }
 
 fn definitions(view: &View) -> Definitions {
