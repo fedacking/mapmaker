@@ -196,6 +196,7 @@ fn slug(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::Surface;
 
     #[test]
     fn slugs() {
@@ -253,6 +254,6 @@ mod tests {
         let overview = svg::overview(&dungeon, 28).to_string();
         assert!(overview.contains("The Merchant's Townhouse"));
         // The street is drawn as ground.
-        assert!(overview.contains("#dde3c8"));
+        assert!(overview.contains(svg::surface_fill(Surface::Ground)));
     }
 }

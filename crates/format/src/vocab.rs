@@ -124,10 +124,13 @@ pub enum Keyword {
     Corridor,
 
     /// Marks open ground outside any building: a street, a yard, a field. It is
-    /// drawn as ground instead of rock, so doors and corridors can open onto it.
-    /// Rooms and corridors cover it, so one `outside` area can lie under a whole
-    /// building. SHAPE is one of the *Shapes* (not `cells`), in map coordinates.
-    /// Where the ground meets rock there is no wall; draw a `wall` for a fence.
+    /// drawn as ground instead of rock, so doors can open onto it. A corridor is
+    /// built like a room: it is walled where it meets the ground, and opens onto
+    /// it only where a `door` stands, such as an arch at its end
+    /// (`door X,Y h arch`). Rooms and corridors cover it, so one `outside` area
+    /// can lie under a whole building. SHAPE is one of the *Shapes* (not
+    /// `cells`), in map coordinates. Where the ground meets rock there is no
+    /// wall; draw a `wall` for a fence.
     ///
     /// ```dungeon
     /// outside 0,0 18x12

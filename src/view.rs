@@ -399,4 +399,31 @@ mod tests {
         assert_eq!(view.area.top(), -1);
         assert_eq!(feature_labels(&view), [Some("Idol")]);
     }
+
+    /// The walls between corridor floor and `outside` ground.
+    fn corridor_ground_walls(view: &View) -> Vec<Edge> {
+        view.walls
+            .iter()
+            .filter(|edge| {
+                let owners = edge.sides().map(|square| view.floor.get(&square).copied());
+                owners.contains(&Some(Owner::Corridor)) && owners.contains(&Some(Owner::Outside))
+            })
+            .copied()
+            .collect()
+    }
+
+    #[test]
+    fn corridor_opens_onto_outside_ground_only_through_a_door() {
+        let corridor = "outside 0,10 10x4\nroom 1 \"A\" 0,0 6x6\ncorridor 1.south@2 -> 2,9\n";
+        let end = Edge {
+            start: Point::new(2, 10),
+            orientation: Orientation::Horizontal,
+        };
+        assert_eq!(corridor_ground_walls(&overview(corridor)), [end]);
+
+        let with_arch = format!("{corridor}door 2,10 h arch\n");
+        let dungeon = lay_out(parse(&with_arch).unwrap()).unwrap();
+        assert!(dungeon.warnings.is_empty(), "{:?}", dungeon.warnings);
+        assert!(corridor_ground_walls(&View::overview(&dungeon)).is_empty());
+    }
 }

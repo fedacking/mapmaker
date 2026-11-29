@@ -257,7 +257,8 @@ fn squares_by_surface(view: &View) -> BTreeMap<Surface, Vec<Point>> {
     by_surface
 }
 
-fn surface_fill(surface: Surface) -> &'static str {
+/// The colour an open square of this surface is filled with.
+pub(crate) fn surface_fill(surface: Surface) -> &'static str {
     match surface {
         Surface::Floor => FLOOR,
         Surface::Ground => GROUND,
