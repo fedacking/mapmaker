@@ -437,6 +437,8 @@ pub enum ShapeKeyword {
     Poly,
     /// `cells X,Y`: rooms only. The shape is drawn in `|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length.
     Cells,
+    /// `all`: terrain in a room or phase only. Every square of the room, so `water all` floods the whole room.
+    All,
 }
 
 /// One character in a `cells` row.

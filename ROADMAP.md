@@ -14,6 +14,7 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Corridor waypoints (`->`) and widths
 - [x] Doors: plain, locked, double, secret, archway, portcullis; on wall spots or grid lines
 - [x] Terrain areas: water, deep, rubble, pit, lava, mud, ice
+- [x] Terrain over a whole room (`all`)
 - [x] Objects: pillar, statue, altar, chest, trap, stairs, brazier, well, fountain, throne, table, bed, crate, barrel, text
 - [x] Interior walls along grid lines
 - [x] Open ground outside buildings (`outside`)

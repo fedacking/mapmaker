@@ -253,7 +253,7 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
             Diagnostic::new(room.line, format!("room {} has no floor squares", room.id))
         })?;
     let origin = bounds.origin;
-    let mut contents = translate(&room.contents, origin);
+    let mut contents = place_contents(&room.contents, origin, &room.shape);
     contents.features.extend(cell_features(room));
     let label = room
         .label
@@ -263,7 +263,7 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
         .phases
         .iter()
         .map(|phase| Phase {
-            contents: translate(&phase.contents, origin),
+            contents: place_contents(&phase.contents, origin, &room.shape),
             ..phase.clone()
         })
         .collect();
@@ -276,13 +276,15 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
     })
 }
 
-fn translate(contents: &Contents, by: Point) -> Contents {
+/// A room's or phase's contents in map coordinates: moved by the room's
+/// origin, with `all` replaced by the room's own shape.
+fn place_contents(contents: &Contents, by: Point, room_shape: &Shape) -> Contents {
     Contents {
         features: contents
             .features
             .iter()
             .map(|feature| Feature {
-                shape: feature.shape.translate(by),
+                shape: place_shape(&feature.shape, by, room_shape),
                 ..feature.clone()
             })
             .collect(),
@@ -303,6 +305,13 @@ fn translate(contents: &Contents, by: Point) -> Contents {
             })
             .collect(),
         notes: contents.notes.clone(),
+    }
+}
+
+fn place_shape(shape: &Shape, by: Point, room_shape: &Shape) -> Shape {
+    match shape {
+        Shape::WholeRoom => room_shape.clone(),
+        other => other.translate(by),
     }
 }
 
@@ -702,6 +711,18 @@ mod tests {
         assert_eq!(floor.get(&Point::new(2, 2)), Some(&Owner::Room(0)));
         assert_eq!(floor.get(&Point::new(0, 0)), Some(&Owner::Outside));
         assert_eq!(floor.get(&Point::new(12, 0)), None);
+    }
+
+    #[test]
+    fn all_covers_the_whole_room_in_the_room_and_its_phases() {
+        let dungeon =
+            dungeon("room 1 \"A\" circle 10,10 r3\n  water all\n  phase \"P\"\n    mud all\n");
+        let room = &dungeon.rooms[0];
+        let squares = |feature: &Feature| feature.shape.squares().into_iter().collect();
+        let base: BTreeSet<Point> = squares(&room.contents.features[0]);
+        let phase: BTreeSet<Point> = squares(&room.phases[0].contents.features[0]);
+        assert_eq!(base, room.squares);
+        assert_eq!(phase, room.squares);
     }
 
     #[test]

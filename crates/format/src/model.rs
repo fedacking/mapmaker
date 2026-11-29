@@ -86,6 +86,9 @@ pub enum Shape {
         origin: Point,
         rows: Vec<Vec<CellChar>>,
     },
+    /// `all`: every square of the room the line is in. Layout replaces it
+    /// with the room's shape; until then it has no squares.
+    WholeRoom,
 }
 
 impl Shape {
@@ -127,6 +130,7 @@ impl Shape {
                         .map(move |(_, x)| *origin + Point::new(x, y))
                 })
                 .collect(),
+            Shape::WholeRoom => Vec::new(),
         }
     }
 
@@ -149,6 +153,7 @@ impl Shape {
                 })
             }
             Shape::Circle { .. } | Shape::Polygon(_) => Rect::around(self.squares()),
+            Shape::WholeRoom => None,
         }
     }
 
@@ -166,6 +171,7 @@ impl Shape {
                 origin: *origin + by,
                 rows: rows.clone(),
             },
+            Shape::WholeRoom => Shape::WholeRoom,
         }
     }
 }

@@ -97,7 +97,10 @@ fn top_level(
         Head::Keyword(Keyword::Door) => map.doors.push(door(&mut args)?),
         Head::Keyword(Keyword::Outside) => map.outside.push(outside(&mut args)?),
         Head::Keyword(Keyword::Wall) => map.contents.walls.push(wall(&mut args)?),
-        Head::Feature(kind) => map.contents.features.push(feature(kind, &mut args)?),
+        Head::Feature(kind) => map
+            .contents
+            .features
+            .push(feature(kind, &mut args, Place::Top)?),
         Head::Keyword(other) => return Err(misplaced(line, other)),
     }
     args.finish()?;
@@ -106,8 +109,10 @@ fn top_level(
 
 fn outside(args: &mut Args) -> Result<Outside, Diagnostic> {
     let shape = shape(args)?;
-    if matches!(shape, Shape::Cells { .. }) {
-        return Err(args.error("`cells` is only for rooms"));
+    match shape {
+        Shape::Cells { .. } => return Err(args.error("`cells` is only for rooms")),
+        Shape::WholeRoom => return Err(args.error(WHOLE_ROOM_OUTSIDE_A_ROOM)),
+        _ => {}
     }
     Ok(Outside {
         shape,
@@ -126,6 +131,9 @@ fn room(
     }
     let name = args.text("the room name")?;
     let mut shape = shape(args)?;
+    if shape == Shape::WholeRoom {
+        return Err(args.error("`all` is for terrain inside a room, not a room's shape"));
+    }
     let options = args.options::<RoomFlag>(&[Setting::Margin])?;
     args.finish()?;
     if let Shape::Cells { rows, .. } = &mut shape {
@@ -169,7 +177,10 @@ fn room_line(room: &mut Room, line: &Line) -> Result<(), Diagnostic> {
         Head::Keyword(Keyword::Note) => room.contents.notes.push(args.text("the note")?),
         Head::Keyword(Keyword::Wall) => room.contents.walls.push(wall(&mut args)?),
         Head::Keyword(Keyword::Token) => room.contents.tokens.push(token(&mut args)?),
-        Head::Feature(kind) => room.contents.features.push(feature(kind, &mut args)?),
+        Head::Feature(kind) => room
+            .contents
+            .features
+            .push(feature(kind, &mut args, Place::Room)?),
         Head::Keyword(other) => return Err(misplaced(line, other)),
     }
     args.finish()?;
@@ -196,7 +207,9 @@ fn phase_line(contents: &mut Contents, line: &Line) -> Result<(), Diagnostic> {
         Head::Keyword(Keyword::Note) => contents.notes.push(args.text("the note")?),
         Head::Keyword(Keyword::Wall) => contents.walls.push(wall(&mut args)?),
         Head::Keyword(Keyword::Token) => contents.tokens.push(token(&mut args)?),
-        Head::Feature(kind) => contents.features.push(feature(kind, &mut args)?),
+        Head::Feature(kind) => contents
+            .features
+            .push(feature(kind, &mut args, Place::Phase)?),
         Head::Keyword(other) => return Err(misplaced(line, other)),
     }
     args.finish()?;
@@ -264,8 +277,9 @@ fn shape(args: &mut Args) -> Result<Shape, Diagnostic> {
             origin: args.value("the first row's square")?,
             rows: Vec::new(),
         }),
+        Some(ShapeKeyword::All) => Ok(Shape::WholeRoom),
         None => {
-            let origin = args.value("a shape (`X,Y`, `X,Y WxH`, `circle`, `poly` or `cells`)")?;
+            let origin = args.value(&shape_choices())?;
             let size = args.optional().unwrap_or(Size {
                 width: 1,
                 height: 1,
@@ -275,10 +289,30 @@ fn shape(args: &mut Args) -> Result<Shape, Diagnostic> {
     }
 }
 
-fn feature(kind: FeatureKind, args: &mut Args) -> Result<Feature, Diagnostic> {
+/// What `shape` asks for when a line has none: the plain forms, then every
+/// shape keyword.
+fn shape_choices() -> String {
+    let keywords: Vec<String> = ShapeKeyword::VARIANTS
+        .iter()
+        .map(|keyword| format!("`{keyword}`"))
+        .collect();
+    format!("a shape (`X,Y`, `X,Y WxH`, {})", keywords.join(", "))
+}
+
+const WHOLE_ROOM_OUTSIDE_A_ROOM: &str =
+    "`all` means the whole room, so it only works inside a room";
+
+fn feature(kind: FeatureKind, args: &mut Args, place: Place) -> Result<Feature, Diagnostic> {
     let shape = shape(args)?;
-    if matches!(shape, Shape::Cells { .. }) {
-        return Err(args.error("`cells` is only for rooms"));
+    match shape {
+        Shape::Cells { .. } => return Err(args.error("`cells` is only for rooms")),
+        Shape::WholeRoom if place == Place::Top => {
+            return Err(args.error(WHOLE_ROOM_OUTSIDE_A_ROOM));
+        }
+        Shape::WholeRoom if kind.layer() != FeatureLayer::Terrain => {
+            return Err(args.error("`all` is for terrain only"));
+        }
+        _ => {}
     }
     let label = args.optional_text();
     if kind == FeatureKind::Text && label.is_none() {
@@ -665,6 +699,30 @@ corridor 1.east@2 -> 2.west@1 width=2
         let map = parse("room 1 \"Yard\" 0,0 4x4 outdoors\nroom 2 \"Hall\" 4,0 4x4\n").unwrap();
         assert!(map.rooms[0].outdoors);
         assert!(!map.rooms[1].outdoors);
+    }
+
+    #[test]
+    fn all_is_the_whole_room_for_terrain_in_a_room() {
+        let map = parse("room 1 \"A\" 0,0 4x4\n  water all\n").unwrap();
+        assert_eq!(map.rooms[0].contents.features[0].shape, Shape::WholeRoom);
+        let errors = parse("water all\n").unwrap_err();
+        assert!(errors[0].message.contains("inside a room"), "{errors:?}");
+        let errors = parse("room 1 \"A\" 0,0 4x4\n  chest all\n").unwrap_err();
+        assert!(errors[0].message.contains("terrain"), "{errors:?}");
+        let errors = parse("room 1 \"A\" all\n").unwrap_err();
+        assert!(
+            errors[0].message.contains("not a room's shape"),
+            "{errors:?}"
+        );
+        let errors = parse("outside all\n").unwrap_err();
+        assert!(errors[0].message.contains("inside a room"), "{errors:?}");
+    }
+
+    #[test]
+    fn a_missing_shape_lists_every_shape_keyword() {
+        let errors = parse("water\n").unwrap_err();
+        let expected = "a shape (`X,Y`, `X,Y WxH`, `circle`, `poly`, `cells`, `all`)";
+        assert!(errors[0].message.contains(expected), "{errors:?}");
     }
 
     #[test]

@@ -48,7 +48,7 @@ pub fn render(command_line: &str) -> String {
     let _ = writeln!(out, "```text\n{FEATURE_SYNTAX}\n```\n");
     let _ = writeln!(
         out,
-        "Puts terrain or an object on the map. *Allowed:* {}. The line starts with the kind itself. SHAPE is any of the *Shapes* except `cells`; objects fill the shape's bounding box. LABEL is a caption, shown on GM maps only (except for `text`).\n",
+        "Puts terrain or an object on the map. *Allowed:* {}. The line starts with the kind itself. SHAPE is any of the *Shapes* except `cells`, and `all` only for terrain in a room or phase; objects fill the shape's bounding box. LABEL is a caption, shown on GM maps only (except for `text`).\n",
         places(FEATURE_PLACES)
     );
     out.push_str("| Kind | Layer | Meaning |\n|---|---|---|\n");
