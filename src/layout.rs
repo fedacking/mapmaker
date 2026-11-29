@@ -299,7 +299,10 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 }
 
 /// The floor square nearest the room's centre that is clear of objects and
-/// their labels, preferring squares off the room's edge (where doors go).
+/// their labels, preferring squares away from the walls: ones whose eight
+/// neighbours are all the room's floor. In a rectangle those are the squares
+/// off its edge (where doors go); in an L-shaped or ragged room they keep the
+/// number out of the bends.
 fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
     let blocked: BTreeSet<Point> = contents
         .features
@@ -330,13 +333,26 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
         .copied()
         .filter(|square| !blocked.contains(square))
         .collect();
-    let inner = bounds.grow(-1);
-    let first_inner = clear.iter().find(|square| inner.contains(**square));
-    first_inner
+    let first_surrounded = clear
+        .iter()
+        .find(|square| surrounded_by_floor(**square, squares));
+    first_surrounded
         .or(clear.first())
         .or(by_distance.first())
         .copied()
         .unwrap_or(bounds.origin)
+}
+
+/// Whether the square and all eight squares around it are floor.
+fn surrounded_by_floor(square: Point, floor: &BTreeSet<Point>) -> bool {
+    let single = Rect::new(
+        square,
+        Size {
+            width: 1,
+            height: 1,
+        },
+    );
+    single.grow(1).squares().all(|near| floor.contains(&near))
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG
@@ -672,6 +688,14 @@ mod tests {
                 .squares
                 .contains(&Point::new(door.start.x, door.start.y))
         );
+    }
+
+    #[test]
+    fn room_number_stays_out_of_the_bend_of_an_l() {
+        let dungeon = dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n");
+        let room = &dungeon.rooms[0];
+        assert_eq!(room.label, Point::new(6, 4));
+        assert!(surrounded_by_floor(room.label, &room.squares));
     }
 
     #[test]
