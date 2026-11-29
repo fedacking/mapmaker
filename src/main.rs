@@ -244,4 +244,15 @@ mod tests {
         let gm = svg::battle_map(&dungeon, focus, Audience::Gm, 60).to_string();
         assert!(gm.contains("Pressure plate") && !players.contains("Pressure plate"));
     }
+
+    #[test]
+    fn townhouse_renders_cleanly() {
+        let source = include_str!("../examples/townhouse.dungeon");
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.warnings.is_empty(), "{:?}", dungeon.warnings);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(overview.contains("The Merchant's Townhouse"));
+        // The street is drawn as ground.
+        assert!(overview.contains("#dde3c8"));
+    }
 }
