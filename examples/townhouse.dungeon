@@ -1,0 +1,89 @@
+# The Merchant's Townhouse: a building on a street.
+# `outside` marks open ground (here the street), drawn as ground instead of
+# rock, so the front door can open onto it without a warning.
+
+map "The Merchant's Townhouse"
+scale "5 ft (1.5 m)"
+note "A cloth merchant's house on Harbour Street. The family is away; thieves are not."
+
+outside 0,20 32x5
+text 6,23 "Harbour Street"
+well 26,21 2x2
+
+# The kitchen yard, fenced on three sides: `outside` ground has no wall of its own.
+outside 4,-2 10x4
+wall 4,2 -> 4,-2 -> 14,-2 -> 14,2
+
+room 1 "Entrance Hall" 12,12 8x8 battle margin=3
+  note "Black-and-white tiles. A coat stand and a bench by the door."
+  door south@3 double width=2
+  stairs 0,0 2x3 up north
+  table 5,1 2x1
+  token G1 3,6 "Thief"
+  token G2 4,9 "Lookout"
+
+room 2 "Parlour" 4,12 8x8
+  note "Good chairs around a cold hearth. The silver is gone from the cabinet."
+  table 3,3 2x2
+  chest 1,0 "Empty cabinet"
+
+room 3 "Dining Room" 20,12 8x8
+  note "A long table laid for guests who never came."
+  table 2,3 4x2
+
+room 4 "Kitchen" 4,2 10x6
+  note "The back door to the yard is barred from inside."
+  door north@2 locked
+  table 3,2 4x2
+  barrel 0,0
+  barrel 1,0
+  crate 9,5
+
+room 5 "Study" 18,2 10x6
+  note "Ledgers on every shelf. The strongbox is under the desk."
+  table 4,2 3x1 "Desk"
+  chest 5,4 "Strongbox" hidden
+  door north@4
+
+# `outdoors` opens a room to the sky: the courtyard is drawn as ground, but
+# keeps its walls, unlike `outside`.
+room 6 "Courtyard" 28,8 8x12 outdoors
+  note "A paved court behind the dining room. The gate to the street is ajar."
+  door south@1 double width=2
+  fountain 3,4 2x2
+
+# `void` is floor open to the level below. The gallery runs around a well
+# that looks down into the undercroft; the hoist is open all the way down.
+room 7 "Cloth Gallery" 18,-6 10x8 battle
+  note "A walkway around an open well. Bolts of cloth are stacked in the undercroft below."
+  void 2,2 6x4 "open to the undercroft"
+  crate 0,0
+  crate 9,0
+  # `collapsed` is space out of play; here the roof has come down in one corner.
+  collapsed 0,5 2x3
+  token G3 7,6 "Thief with a rope"
+
+room 8 "Hoist" 28,-5 3x3
+  note "A rope and pulley over a drop to the cellar."
+  door west@1 arch
+  void all
+
+# The old west wing fell in. `collapsed all` closes a room: it keeps its
+# walls but loses its number, and the key lists it under "Closed". A
+# top-level `collapsed` chokes the passage to it.
+room 9 "Counting House" -10,10 8x8
+  note "Fell in during the winter storms. The family's old ledgers are under the rubble."
+  collapsed all
+
+corridor 2.west@2 -> 9.east@4
+door 2.west@2
+collapsed -2,14 3x1
+
+# A back passage joins the kitchen and the study; the hall opens onto it.
+corridor 4.south@8 -> 5.south@2 width=2
+corridor 1.north@3 -> 15,8 width=2
+
+door 12,15 v width=2
+door 20,15 v width=2
+door 5.south@2 width=2
+door 3.east@3

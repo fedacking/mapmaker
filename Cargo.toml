@@ -12,6 +12,8 @@ license = "MIT"
 mapmaker-format = { path = "crates/format" }
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 svg = "0.18"
+# Already used by mapmaker-format; here for iterating its vocabulary enums.
+strum = "0.28"
 
 # build.rs writes MANUAL.md from the format crate and the CLI definition.
 [build-dependencies]

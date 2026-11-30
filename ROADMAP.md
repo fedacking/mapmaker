@@ -9,13 +9,18 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Line-based `.dungeon` files, one fact per line, `#` comments, indentation for nesting
 - [x] Rooms at absolute grid coordinates; contents relative to the room's corner
 - [x] Room shapes: rectangle, circle, polygon, `cells` (one character per square)
-- [x] Terrain in `cells` rows: water, deep water, rubble, pit, pillar
+- [x] Terrain in `cells` rows: water, deep water, rubble, pit, void, collapsed, pillar
 - [x] Corridors between wall spots (`room.side@offset`) with automatic L/Z bends
 - [x] Corridor waypoints (`->`) and widths
 - [x] Doors: plain, locked, double, secret, archway, portcullis; on wall spots or grid lines
-- [x] Terrain areas: water, deep, rubble, pit, lava, mud, ice
+- [x] Terrain areas: water, deep, rubble, pit, void, collapsed, lava, mud, ice
+- [x] Terrain over a whole room (`all`)
 - [x] Objects: pillar, statue, altar, chest, trap, stairs, brazier, well, fountain, throne, table, bed, crate, barrel, text
 - [x] Interior walls along grid lines
+- [x] Open ground outside buildings (`outside`)
+- [x] Rooms open to the sky, like courtyards (`outdoors`)
+- [x] Floor open to the level below (`void`): pale with a dashed edge, captioned on GM maps
+- [x] Collapsed or closed-off space (`collapsed`): a dark hatch over the grid
 - [x] Tokens with allegiance (enemy/ally/npc/neutral), PF sizes, hidden flag
 - [x] Phases: one battle map per phase, each phase = base + its own content
 - [x] Room and map notes for the key
@@ -26,10 +31,11 @@ issue tracker**, not here. When a planned item ships, move it to *Features*.
 - [x] Player-facing battle maps by default; `--gm` adds secrets, traps, labels, hidden tokens and phase notes
 - [x] Passages behind a secret door hidden on that room's player map
 - [x] Room numbers placed automatically to avoid objects; `label` override
+- [x] Closed rooms (`collapsed all`): no number on the overview, listed under "Closed" in the key
 - [x] Deterministic SVG output (stable diffs)
 
 ### Tooling
-- [x] `check`: errors with line numbers; warnings for overlapping rooms, contents outside rooms, doors onto rock, corridors through unrelated rooms
+- [x] `check`: errors with line numbers; warnings for overlapping rooms, contents outside rooms, doors onto rock, corridors through unrelated rooms, tokens in collapsed space
 - [x] `ascii`: terminal preview with coordinate rulers, per room and phase
 - [x] Reference manual (MANUAL.md) generated on build from the vocabulary enums' doc comments and the CLI help; `manual` command
 

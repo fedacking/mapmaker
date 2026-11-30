@@ -7,17 +7,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use mapmaker_format::Diagnostic;
 use mapmaker_format::grid::{Point, Rect, Size};
 use mapmaker_format::model::*;
-use mapmaker_format::vocab::{DoorKind, FeatureLayer, Orientation, Side};
+use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer, Orientation, Side};
 
 use crate::checks;
 
-/// Who a floor square belongs to. Walls are drawn between squares with
+/// Who an open square belongs to. Walls are drawn between squares with
 /// different owners, so two rooms side by side keep the wall between them,
-/// while corridors that touch merge into one passage.
+/// while corridors that touch merge into one passage. The exception is where
+/// `outside` ground meets rock: open ground just ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
     Room(usize),
     Corridor,
+    /// Open ground from `outside` lines that no room or corridor covers.
+    Outside,
+}
+
+/// What an open square is, as the maps draw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Surface {
+    /// Indoor floor: rooms and corridors.
+    Floor,
+    /// Open ground under the sky: `outside` areas and `outdoors` rooms.
+    Ground,
 }
 
 /// One square's length of grid line: the edge between two neighbouring squares.
@@ -72,6 +84,11 @@ pub struct PlacedRoom {
     pub contents: Contents,
     /// In map coordinates.
     pub phases: Vec<Phase>,
+    /// Collapsed terrain covers every square: the room is out of play, so the
+    /// overview drops its number, the key lists it under "Closed", and it gets
+    /// no battle map. The room's own contents and the top level count; phases
+    /// don't.
+    pub closed: bool,
 }
 
 impl PlacedRoom {
@@ -123,6 +140,8 @@ pub struct Dungeon {
     pub rooms: Vec<PlacedRoom>,
     pub corridors: Vec<PlacedCorridor>,
     pub doors: Vec<PlacedDoor>,
+    /// Squares of every `outside` area, whether or not a room covers them.
+    pub outside: BTreeSet<Point>,
     pub warnings: Vec<Diagnostic>,
 }
 
@@ -131,9 +150,18 @@ impl Dungeon {
         self.map.rooms.iter().position(|room| room.id == id)
     }
 
-    /// Every floor square and its owner, leaving out corridors for which
-    /// `hide` is true. Where rooms overlap, the earlier room owns the square.
+    /// Whether the room at this index gets battle maps: it asks for them
+    /// (`battle` or phases) and is not closed, since a closed room is out of
+    /// play.
+    pub fn has_battle_map(&self, room: usize) -> bool {
+        self.map.rooms[room].has_battle_map() && !self.rooms[room].closed
+    }
+
+    /// Every open square and its owner, leaving out corridors for which
+    /// `hide` is true. Rooms cover corridors, and both cover `outside`
+    /// ground. Where rooms overlap, the earlier room owns the square.
     pub fn floor(&self, hide: impl Fn(&PlacedCorridor) -> bool) -> BTreeMap<Point, Owner> {
+        let outside_squares = self.outside.iter().map(|square| (*square, Owner::Outside));
         let corridors = self.corridors.iter().filter(|corridor| !hide(corridor));
         let corridor_squares = corridors.flat_map(|corridor| {
             corridor
@@ -152,7 +180,19 @@ impl Dungeon {
                     .map(move |square| (*square, Owner::Room(index)))
             });
         // Later entries win when collecting, so rooms go last, earliest room last of all.
-        corridor_squares.chain(room_squares).collect()
+        outside_squares
+            .chain(corridor_squares)
+            .chain(room_squares)
+            .collect()
+    }
+
+    /// How a square with this owner is drawn.
+    pub fn surface(&self, owner: Owner) -> Surface {
+        match owner {
+            Owner::Outside => Surface::Ground,
+            Owner::Room(index) if self.map.rooms[index].outdoors => Surface::Ground,
+            Owner::Room(_) | Owner::Corridor => Surface::Floor,
+        }
     }
 }
 
@@ -160,7 +200,7 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
     let rooms: Vec<PlacedRoom> = map
         .rooms
         .iter()
-        .map(place_room)
+        .map(|room| place_room(room, &map.contents))
         .collect::<Result<_, _>>()
         .map_err(|error| vec![error])?;
     let mut errors = checks::duplicate_ids(&map);
@@ -195,18 +235,31 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
         return Err(errors);
     }
     doors.extend(openings);
+    let outside = outside_squares(&map);
     let mut dungeon = Dungeon {
         map,
         rooms,
         corridors,
         doors,
+        outside,
         warnings: Vec::new(),
     };
     dungeon.warnings = checks::warnings(&dungeon);
     Ok(dungeon)
 }
 
-fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
+/// Every square of every `outside` area.
+fn outside_squares(map: &Map) -> BTreeSet<Point> {
+    map.outside
+        .iter()
+        .flat_map(|outside| outside.shape.squares())
+        .collect()
+}
+
+/// The room in map coordinates. `top_level` is the map's own contents: its
+/// terrain can keep the room's number off squares, and its collapsed terrain
+/// can close the room.
+fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnostic> {
     let squares: BTreeSet<Point> = room.shape.squares().into_iter().collect();
     let bounds = room
         .shape
@@ -216,37 +269,57 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
             Diagnostic::new(room.line, format!("room {} has no floor squares", room.id))
         })?;
     let origin = bounds.origin;
-    let mut contents = translate(&room.contents, origin);
+    let mut contents = place_contents(&room.contents, origin, &room.shape);
     contents.features.extend(cell_features(room));
     let label = room
         .labels
         .first()
         .map(|label| label.at + origin)
-        .unwrap_or_else(|| default_label(&squares, &bounds, &contents));
+        .unwrap_or_else(|| default_label(&squares, &bounds, &contents, top_level));
     let phases = room
         .phases
         .iter()
         .map(|phase| Phase {
-            contents: translate(&phase.contents, origin),
+            contents: place_contents(&phase.contents, origin, &room.shape),
             ..phase.clone()
         })
         .collect();
+    let closed = is_closed(&squares, &contents, top_level);
     Ok(PlacedRoom {
         squares,
         bounds,
         label,
         contents,
         phases,
+        closed,
     })
 }
 
-fn translate(contents: &Contents, by: Point) -> Contents {
+/// Whether collapsed terrain, from the room's own contents or the top level,
+/// covers every one of the room's squares.
+fn is_closed(squares: &BTreeSet<Point>, own: &Contents, top_level: &Contents) -> bool {
+    squares.is_subset(&collapsed_squares(&[own, top_level]))
+}
+
+/// Every square that collapsed terrain in these contents covers.
+pub fn collapsed_squares(contents: &[&Contents]) -> BTreeSet<Point> {
+    contents
+        .iter()
+        .flat_map(|contents| &contents.features)
+        .filter(|feature| feature.kind == FeatureKind::Collapsed)
+        .flat_map(|feature| feature.shape.squares())
+        .collect()
+}
+
+/// A room's or phase's contents in map coordinates: moved by the room's
+/// origin, with `all` replaced by the room's own shape.
+fn place_contents(contents: &Contents, by: Point, room_shape: &Shape) -> Contents {
     Contents {
         features: contents
             .features
             .iter()
             .map(|feature| Feature {
-                shape: feature.shape.translate(by),
+                shape: place_shape(&feature.shape, by, room_shape),
                 ..feature.clone()
             })
             .collect(),
@@ -267,6 +340,13 @@ fn translate(contents: &Contents, by: Point) -> Contents {
             })
             .collect(),
         notes: contents.notes.clone(),
+    }
+}
+
+fn place_shape(shape: &Shape, by: Point, room_shape: &Shape) -> Shape {
+    match shape {
+        Shape::WholeRoom => room_shape.clone(),
+        other => other.translate(by),
     }
 }
 
@@ -302,7 +382,8 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 
 /// The square for a room's number when it has no `label` line. Floor squares
 /// are compared on each rule in turn, the next one breaking ties:
-/// 1. clear of objects and their captions (see [`object_squares`]);
+/// 1. clear of everything in [`number_blockers`]: objects, captions and
+///    terrain that `keeps_number_off`, the room's own or the top level's;
 /// 2. fewest of the four squares beside it off the room's floor;
 /// 3. fewest of the four diagonal squares off the room's floor;
 /// 4. nearest the centre of the room's bounds;
@@ -313,9 +394,16 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 /// In a rectangle the winner is the clear square nearest the centre that is
 /// off the edge (where doors go); in an L-shaped or ragged room the rules keep
 /// the number out of the bends, and in an L with arms two squares wide they
-/// put it on the square where the arms meet.
-fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
-    let covered = object_squares(contents);
+/// put it on the square where the arms meet. Being blocked only ranks a
+/// square last: in a room whose whole floor is `void`, the number still goes
+/// in the room, because the GM needs it and there is nowhere else to put it.
+fn default_label(
+    squares: &BTreeSet<Point>,
+    bounds: &Rect,
+    own: &Contents,
+    top_level: &Contents,
+) -> Point {
+    let blocked = number_blockers(own, top_level);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
     let centre = Point::new(
         2 * bounds.left() + bounds.size.width,
@@ -325,7 +413,7 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
         .iter()
         .copied()
         .min_by_key(|square| LabelFit {
-            covered: covered.contains(square),
+            blocked: blocked.contains(square),
             rock: rock_around(*square, squares),
             distance: squared_length(Point::new(2 * square.x + 1, 2 * square.y + 1) - centre),
         })
@@ -336,7 +424,7 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
 /// better, compared field by field in order.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct LabelFit {
-    covered: bool,
+    blocked: bool,
     rock: RockAround,
     /// From the centre of the room's bounds, squared and in half squares.
     distance: i32,
@@ -371,10 +459,23 @@ fn count_off_floor(squares: [Point; 4], floor: &BTreeSet<Point>) -> usize {
         .count()
 }
 
-/// The squares a room number would hide something on: each object's squares
-/// and the row under it where its caption is written.
-pub fn object_squares(contents: &Contents) -> BTreeSet<Point> {
-    contents
+/// Every square the room's number should stay off: the squares where it would
+/// hide something ([`hidden_by_number`]) and terrain that `keeps_number_off`,
+/// the room's own or the top level's.
+fn number_blockers(own: &Contents, top_level: &Contents) -> BTreeSet<Point> {
+    let terrain = [own, top_level]
+        .into_iter()
+        .flat_map(|contents| &contents.features)
+        .filter(|feature| keeps_number_off(feature.kind))
+        .flat_map(|feature| feature.shape.squares());
+    hidden_by_number(own).into_iter().chain(terrain).collect()
+}
+
+/// The squares a room number would hide something on: each object's squares,
+/// the row under it where its caption is written, and the squares a terrain
+/// caption covers.
+pub fn hidden_by_number(contents: &Contents) -> BTreeSet<Point> {
+    let objects = contents
         .features
         .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
@@ -387,8 +488,25 @@ pub fn object_squares(contents: &Contents) -> BTreeSet<Point> {
                 .into_iter()
                 .chain(caption_row)
                 .flat_map(|rect| rect.squares())
+        });
+    let terrain_captions = contents
+        .features
+        .iter()
+        .filter_map(|feature| {
+            let row = terrain_caption_row(feature)?;
+            Some(text_area(row, feature.label.as_deref()?))
         })
-        .collect()
+        .flat_map(|rect| rect.squares());
+    objects.chain(terrain_captions).collect()
+}
+
+/// Terrain the room's number is not put on, because a number there would
+/// read as standing in it: a `void` is a drop, and `collapsed` space is out of
+/// play. `pit` is left out so that existing maps keep their numbers where
+/// they are. This is a preference, not a rule: in a room with no other floor,
+/// `default_label` puts the number on the void anyway.
+fn keeps_number_off(kind: FeatureKind) -> bool {
+    matches!(kind, FeatureKind::Void | FeatureKind::Collapsed)
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG
@@ -397,10 +515,38 @@ const CAPTION_SQUARES_PER_CHARACTER: f32 = 0.2;
 
 /// The row under an object where its caption is written, as wide as the text.
 fn caption_area(object: Rect, caption: &str) -> Rect {
+    let row_under = Rect::new(
+        Point::new(object.left(), object.bottom()),
+        Size {
+            width: object.size.width,
+            height: 1,
+        },
+    );
+    text_area(row_under, caption)
+}
+
+/// Where a terrain feature's caption is written, if it has one: the lowest
+/// row that has squares of its shape, from the leftmost to the rightmost of
+/// those squares. The caption is centred on this span, so it sits on the
+/// terrain even where the shape's bounding box reaches further (a `cells`
+/// room's rock rows). The SVG writes the caption here and the room number
+/// keeps off it.
+pub fn terrain_caption_row(feature: &Feature) -> Option<Rect> {
+    if feature.kind.layer() != FeatureLayer::Terrain || feature.label.is_none() {
+        return None;
+    }
+    let squares = feature.shape.squares();
+    let last_row = squares.iter().map(|square| square.y).max()?;
+    Rect::around(squares.into_iter().filter(|square| square.y == last_row))
+}
+
+/// The squares a caption centred on `row` covers: the row, widened to the
+/// text where the text is longer.
+fn text_area(row: Rect, caption: &str) -> Rect {
     let text_width = (caption.chars().count() as f32 * CAPTION_SQUARES_PER_CHARACTER).ceil() as i32;
-    let width = text_width.max(object.size.width);
-    let left = object.left() + (object.size.width - width).div_euclid(2);
-    Rect::new(Point::new(left, object.bottom()), Size { width, height: 1 })
+    let width = text_width.max(row.size.width);
+    let left = row.left() + (row.size.width - width).div_euclid(2);
+    Rect::new(Point::new(left, row.top()), Size { width, height: 1 })
 }
 
 fn squared_length(offset: Point) -> i32 {
@@ -687,6 +833,10 @@ mod tests {
         lay_out(parse(source).unwrap()).unwrap()
     }
 
+    fn feature_squares(feature: &Feature) -> BTreeSet<Point> {
+        feature.shape.squares().into_iter().collect()
+    }
+
     #[test]
     fn corridor_between_rooms_gets_openings() {
         let dungeon =
@@ -707,6 +857,82 @@ mod tests {
                 (Point::new(10, 8), Orientation::Vertical)
             ]
         );
+    }
+
+    #[test]
+    fn rooms_cover_outside_ground() {
+        let dungeon = dungeon("outside 0,0 10x10\nroom 1 \"A\" 2,2 3x3\n");
+        let floor = dungeon.floor(|_| false);
+        assert_eq!(floor.get(&Point::new(2, 2)), Some(&Owner::Room(0)));
+        assert_eq!(floor.get(&Point::new(0, 0)), Some(&Owner::Outside));
+        assert_eq!(floor.get(&Point::new(12, 0)), None);
+    }
+
+    #[test]
+    fn all_covers_the_whole_room_in_the_room_and_its_phases() {
+        let dungeon =
+            dungeon("room 1 \"A\" circle 10,10 r3\n  water all\n  phase \"P\"\n    mud all\n");
+        let room = &dungeon.rooms[0];
+        let base = feature_squares(&room.contents.features[0]);
+        let phase = feature_squares(&room.phases[0].contents.features[0]);
+        assert_eq!(base, room.squares);
+        assert_eq!(phase, room.squares);
+    }
+
+    #[test]
+    fn the_room_number_stays_off_a_void() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 6x4\n  void 1,1 4x2\n");
+        let room = &dungeon.rooms[0];
+        let void = room.contents.features[0].shape.squares();
+        assert!(!void.contains(&room.label), "{:?}", room.label);
+    }
+
+    #[test]
+    fn the_room_number_stays_off_top_level_collapse() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 4x4\ncollapsed 0,0 4x3\n");
+        let room = &dungeon.rooms[0];
+        let collapse = Rect::new(
+            Point::new(0, 0),
+            Size {
+                width: 4,
+                height: 3,
+            },
+        );
+        assert!(!collapse.contains(room.label), "{:?}", room.label);
+    }
+
+    fn closed(source: &str) -> bool {
+        dungeon(source).rooms[0].closed
+    }
+
+    #[test]
+    fn a_room_full_of_collapse_is_closed() {
+        assert!(closed("room 1 \"A\" circle 5,5 r3\n  collapsed all\n"));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x3\n"));
+        assert!(closed("room 1 \"A\" 2,2 4x4\ncollapsed 0,0 8x8\n"));
+        assert!(!closed(
+            "room 1 \"A\" 0,0 4x4\n  phase \"Cave-in\"\n    collapsed all\n"
+        ));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n"));
+    }
+
+    #[test]
+    fn the_room_number_stays_off_a_terrain_caption() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 6x4\n  water 0,0 6x2 \"Pool\"\n");
+        let room = &dungeon.rooms[0];
+        let water = room.contents.features[0].shape.bounds().unwrap();
+        let caption_row = water.bottom() - 1;
+        assert_ne!(room.label.y, caption_row, "{:?}", room.label);
+    }
+
+    /// A room with no floor but void still gets its number, on the square the
+    /// other rules rank best: the GM still needs the number.
+    #[test]
+    fn a_room_that_is_all_void_still_gets_its_number() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 3x3\n  void all\n");
+        let room = &dungeon.rooms[0];
+        assert!(room.squares.contains(&room.label), "{:?}", room.label);
+        assert_eq!(room.label, Point::new(1, 1));
     }
 
     #[test]
@@ -731,6 +957,21 @@ mod tests {
         let dungeon = dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n");
         let room = &dungeon.rooms[0];
         assert_eq!(room.label, Point::new(6, 4));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround::default()
+        );
+    }
+
+    /// The blocked squares come first, and the rock around a square still
+    /// ranks the clear ones: with a void over 6,4, the number goes to the
+    /// nearest clear square with floor all around it, not to a void or a wall.
+    #[test]
+    fn room_number_keeps_off_a_void_and_out_of_the_bend() {
+        let dungeon =
+            dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n  void 5,3 3x3\n");
+        let room = &dungeon.rooms[0];
+        assert_eq!(room.label, Point::new(4, 6));
         assert_eq!(
             rock_around(room.label, &room.squares),
             RockAround::default()

@@ -14,6 +14,8 @@ pub struct Map {
     pub corridors: Vec<Corridor>,
     /// Doors written at the top level. Doors written inside a room are in `Room::doors`.
     pub doors: Vec<Door>,
+    /// Open ground from `outside` lines, in map coordinates.
+    pub outside: Vec<Outside>,
     /// Features and walls outside any room, in map coordinates.
     pub contents: Contents,
 }
@@ -38,6 +40,8 @@ pub struct Room {
     /// none, layout picks a square.
     pub labels: Vec<Label>,
     pub battle: bool,
+    /// Open to the sky (`outdoors`): drawn as ground rather than floor.
+    pub outdoors: bool,
     /// Squares shown around the room on its battle maps.
     pub margin: i32,
     pub contents: Contents,
@@ -65,6 +69,13 @@ pub struct Label {
     pub line: usize,
 }
 
+/// Open ground outside any room, from an `outside` line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outside {
+    pub shape: Shape,
+    pub line: usize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Phase {
     pub name: String,
@@ -85,6 +96,9 @@ pub enum Shape {
         origin: Point,
         rows: Vec<Vec<CellChar>>,
     },
+    /// `all`: every square of the room the line is in. Layout replaces it
+    /// with the room's shape; until then it has no squares.
+    WholeRoom,
 }
 
 impl Shape {
@@ -126,6 +140,7 @@ impl Shape {
                         .map(move |(_, x)| *origin + Point::new(x, y))
                 })
                 .collect(),
+            Shape::WholeRoom => Vec::new(),
         }
     }
 
@@ -148,6 +163,7 @@ impl Shape {
                 })
             }
             Shape::Circle { .. } | Shape::Polygon(_) => Rect::around(self.squares()),
+            Shape::WholeRoom => None,
         }
     }
 
@@ -165,6 +181,7 @@ impl Shape {
                 origin: *origin + by,
                 rows: rows.clone(),
             },
+            Shape::WholeRoom => Shape::WholeRoom,
         }
     }
 }

@@ -62,8 +62,9 @@ pub enum Keyword {
     /// coordinates relative to the room's top-left corner (the corner of its
     /// bounding box), so moving the room moves its contents.
     ///
-    /// `battle` makes a battle map for the room; a room with phases gets one per
-    /// phase without it. `margin=N` sets how many squares around the room the
+    /// FLAGS are *Room flags*: `battle` makes a battle map for the room (a room
+    /// with phases gets one per phase without it), and `outdoors` opens the
+    /// room to the sky. `margin=N` sets how many squares around the room the
     /// battle map shows (default 2).
     ///
     /// ```dungeon
@@ -74,8 +75,9 @@ pub enum Keyword {
     ///   |#..~~..#
     ///   |..~==~..
     ///   |##....##
+    /// room 4 "Cloister" 20,0 6x6 outdoors
     /// ```
-    #[strum(message = r#"room ID "NAME" SHAPE [battle] [margin=N]"#)]
+    #[strum(message = r#"room ID "NAME" SHAPE [FLAGS] [margin=N]"#)]
     Room,
 
     /// Puts the room's number on square X,Y (relative to the room) instead of
@@ -122,6 +124,23 @@ pub enum Keyword {
     /// ```
     #[strum(message = "corridor WAYPOINT -> WAYPOINT [-> WAYPOINT ...] [width=N]")]
     Corridor,
+
+    /// Marks open ground outside any building: a street, a yard, a field. It is
+    /// drawn as ground instead of rock, so doors can open onto it. A corridor is
+    /// built like a room: it is walled where it meets the ground, and opens onto
+    /// it only where a `door` stands, such as an arch at its end
+    /// (`door X,Y h arch`). Rooms and corridors cover it, so one `outside` area
+    /// can lie under a whole building. SHAPE is one of the *Shapes* (not
+    /// `cells`), in map coordinates. Where the ground meets rock there is no
+    /// wall; draw a `wall` for a fence.
+    ///
+    /// ```dungeon
+    /// outside 0,0 18x12
+    /// room 1 "Lobby" 4,2 8x6
+    ///   door south@3 double width=2
+    /// ```
+    #[strum(message = "outside SHAPE")]
+    Outside,
 
     /// Puts a door in a wall. The first form uses a *Wall spot*; inside a room
     /// the room id may be left out (`door east@2`). The second form puts it on
@@ -174,7 +193,11 @@ impl Keyword {
     pub fn places(self) -> &'static [Place] {
         use Place::*;
         match self {
-            Keyword::Map | Keyword::Scale | Keyword::Room | Keyword::Corridor => &[Top],
+            Keyword::Map
+            | Keyword::Scale
+            | Keyword::Room
+            | Keyword::Corridor
+            | Keyword::Outside => &[Top],
             Keyword::Label | Keyword::Phase => &[Room],
             Keyword::Door => &[Top, Room],
             Keyword::Token => &[Room, Phase],
@@ -190,7 +213,7 @@ pub const FEATURE_PLACES: &[Place] = &[Place::Top, Place::Room, Place::Phase];
 #[derive(Clone, Copy, Debug, PartialEq, Eq, AsRefStr)]
 #[strum(serialize_all = "lowercase")]
 pub enum FeatureLayer {
-    /// Drawn under everything else; the grid shows through.
+    /// Drawn under objects; the grid shows through, except over `collapsed`.
     Terrain,
     /// Drawn on top of terrain.
     Object,
@@ -210,6 +233,16 @@ pub enum FeatureKind {
     Rubble,
     /// A pit or chasm.
     Pit,
+    /// Open to the level below, like the floor of a gallery over a
+    /// double-height hall: a drop you can see across. Unlike `pit`, the floor
+    /// below is in view, so it is drawn pale with a dashed edge.
+    Void,
+    /// Collapsed or closed-off space: a cave-in, a sealed wing, anything out
+    /// of play. Nothing crosses it and it blocks sight, so it is drawn dark and
+    /// dense over the grid. A room it fills completely (`collapsed all`) is
+    /// closed: the overview drops its number, the key lists it under Closed,
+    /// and it gets no battle map, even with `battle` or phases.
+    Collapsed,
     /// Lava.
     Lava,
     /// Mud.
@@ -252,7 +285,9 @@ impl FeatureKind {
     pub fn layer(self) -> FeatureLayer {
         use FeatureKind::*;
         match self {
-            Water | Deep | Rubble | Pit | Lava | Mud | Ice => FeatureLayer::Terrain,
+            Water | Deep | Rubble | Pit | Void | Collapsed | Lava | Mud | Ice => {
+                FeatureLayer::Terrain
+            }
             _ => FeatureLayer::Object,
         }
     }
@@ -385,6 +420,9 @@ pub enum TokenFlag {
 pub enum RoomFlag {
     /// Make a battle map for this room.
     Battle,
+    /// Open to the sky, like a courtyard or a cloister garth: its floor is
+    /// drawn as outdoor ground, the same as `outside`.
+    Outdoors,
 }
 
 /// Numeric options, written `NAME=N` with no spaces.
@@ -411,6 +449,8 @@ pub enum ShapeKeyword {
     Poly,
     /// `cells X,Y`: rooms only. The shape is drawn in `|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length.
     Cells,
+    /// `all`: terrain in a room or phase only. Every square of the room, so `void all` opens the whole room to the level below.
+    All,
 }
 
 /// One character in a `cells` row.
@@ -436,6 +476,12 @@ pub enum CellChar {
     /// Floor with a pit.
     #[strum(serialize = "_")]
     Pit,
+    /// Floor open to the level below (`void`).
+    #[strum(serialize = "v")]
+    Void,
+    /// Part of the room, but collapsed (`collapsed`).
+    #[strum(serialize = "%")]
+    Collapsed,
     /// Floor with a pillar.
     #[strum(serialize = "O")]
     Pillar,
@@ -454,6 +500,8 @@ impl CellChar {
             CellChar::Deep => Some(FeatureKind::Deep),
             CellChar::Rubble => Some(FeatureKind::Rubble),
             CellChar::Pit => Some(FeatureKind::Pit),
+            CellChar::Void => Some(FeatureKind::Void),
+            CellChar::Collapsed => Some(FeatureKind::Collapsed),
             CellChar::Pillar => Some(FeatureKind::Pillar),
         }
     }
