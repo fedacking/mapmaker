@@ -86,7 +86,9 @@ isn't drawn.
 ## Try it
 
 ```sh
-cargo build --release
+git clone https://github.com/fedacking/mapmaker
+cd mapmaker
+cargo install --path .                            # installs mapmaker into ~/.cargo/bin
 mapmaker check  examples/drowned-chapel.dungeon   # errors and layout warnings
 mapmaker ascii  examples/drowned-chapel.dungeon   # preview in the terminal
 mapmaker render examples/drowned-chapel.dungeon   # write the SVGs

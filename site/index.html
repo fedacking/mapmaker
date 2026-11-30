@@ -170,7 +170,9 @@
 
 <section>
   <h2>Try it</h2>
-<pre><code>cargo build --release
+<pre><code>git clone https://github.com/fedacking/mapmaker
+cd mapmaker
+cargo install --path .                            <span class="cmt"># installs mapmaker into ~/.cargo/bin</span>
 mapmaker check  examples/drowned-chapel.dungeon   <span class="cmt"># errors and layout warnings</span>
 mapmaker ascii  examples/drowned-chapel.dungeon   <span class="cmt"># preview in the terminal</span>
 mapmaker render examples/drowned-chapel.dungeon   <span class="cmt"># write the SVGs</span></code></pre>
