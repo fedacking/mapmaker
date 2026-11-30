@@ -1,0 +1,53 @@
+# The Merchant's Townhouse: a building on a street.
+# `outside` marks open ground (here the street), drawn as ground instead of
+# rock, so the front door can open onto it without a warning.
+
+map "The Merchant's Townhouse"
+scale "5 ft (1.5 m)"
+note "A cloth merchant's house on Harbour Street. The family is away; thieves are not."
+
+outside 0,20 32x5
+text 6,23 "Harbour Street"
+well 26,21 2x2
+
+# The kitchen yard, fenced on three sides: `outside` ground has no wall of its own.
+outside 4,-2 10x4
+wall 4,2 -> 4,-2 -> 14,-2 -> 14,2
+
+room 1 "Entrance Hall" 12,12 8x8 battle margin=3
+  note "Black-and-white tiles. A coat stand and a bench by the door."
+  door south@3 double width=2
+  stairs 0,0 2x3 up north
+  table 5,1 2x1
+  token G1 3,6 "Thief"
+  token G2 4,9 "Lookout"
+
+room 2 "Parlour" 4,12 8x8
+  note "Good chairs around a cold hearth. The silver is gone from the cabinet."
+  table 3,3 2x2
+  chest 1,0 "Empty cabinet"
+
+room 3 "Dining Room" 20,12 8x8
+  note "A long table laid for guests who never came."
+  table 2,3 4x2
+
+room 4 "Kitchen" 4,2 10x6
+  note "The back door to the yard is barred from inside."
+  door north@2 locked
+  table 3,2 4x2
+  barrel 0,0
+  barrel 1,0
+  crate 9,5
+
+room 5 "Study" 18,2 10x6
+  note "Ledgers on every shelf. The strongbox is under the desk."
+  table 4,2 3x1 "Desk"
+  chest 5,4 "Strongbox" hidden
+
+# A back passage joins the kitchen and the study; the hall opens onto it.
+corridor 4.south@8 -> 5.south@2 width=2
+corridor 1.north@3 -> 15,8 width=2
+
+door 12,15 v width=2
+door 20,15 v width=2
+door 5.south@2 width=2

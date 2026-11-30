@@ -95,12 +95,24 @@ fn top_level(
         Head::Keyword(Keyword::Note) => map.notes.push(args.text("the note")?),
         Head::Keyword(Keyword::Corridor) => map.corridors.push(corridor(&mut args)?),
         Head::Keyword(Keyword::Door) => map.doors.push(door(&mut args)?),
+        Head::Keyword(Keyword::Outside) => map.outside.push(outside(&mut args)?),
         Head::Keyword(Keyword::Wall) => map.contents.walls.push(wall(&mut args)?),
         Head::Feature(kind) => map.contents.features.push(feature(kind, &mut args)?),
         Head::Keyword(other) => return Err(misplaced(line, other)),
     }
     args.finish()?;
     no_children(line)
+}
+
+fn outside(args: &mut Args) -> Result<Outside, Diagnostic> {
+    let shape = shape(args)?;
+    if matches!(shape, Shape::Cells { .. }) {
+        return Err(args.error("`cells` is only for rooms"));
+    }
+    Ok(Outside {
+        shape,
+        line: args.line,
+    })
 }
 
 fn room(
@@ -630,6 +642,21 @@ corridor 1.east@2 -> 2.west@1 width=2
         assert!(errors[0].message.contains("pillar"));
         assert_eq!(errors[1].line, 3);
         assert!(errors[1].message.contains("width=N"));
+    }
+
+    #[test]
+    fn outside_takes_a_shape_but_not_cells() {
+        let map = parse("outside 0,0 4x3\n").unwrap();
+        let expected = Shape::Rect(Rect::new(
+            Point::new(0, 0),
+            Size {
+                width: 4,
+                height: 3,
+            },
+        ));
+        assert_eq!(map.outside[0].shape, expected);
+        let errors = parse("outside cells 0,0\n").unwrap_err();
+        assert!(errors[0].message.contains("only for rooms"), "{errors:?}");
     }
 
     #[test]

@@ -8,6 +8,7 @@ use mapmaker_format::grid::{Point, Rect};
 use mapmaker_format::model::Feature;
 use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer};
 
+use crate::layout::{Owner, Surface};
 use crate::view::{RoomLabel, View, VisibleDoor, token_rect};
 
 /// What a square shows, and the legend entry for it.
@@ -58,18 +59,20 @@ pub fn render(view: &View) -> String {
 
 /// Every marked square inside the view's area; both the grid and the legend
 /// come from these. Later layers cover earlier ones: rock, floor, terrain,
-/// objects, doors, room numbers, tokens.
+/// objects, doors, room numbers, tokens. Rock is marked only around rooms
+/// and corridors: `outside` ground has no wall.
 fn marks(view: &View) -> BTreeMap<Point, Mark> {
     let rock = view
         .floor
-        .keys()
-        .flat_map(|square| surrounding(*square))
+        .iter()
+        .filter(|(_, owner)| **owner != Owner::Outside)
+        .flat_map(|(square, _)| surrounding(*square))
         .filter(|square| !view.floor.contains_key(square))
         .map(|square| (square, Mark::new('#', "wall")));
     let floor_marks = view
         .floor
         .keys()
-        .map(|square| (*square, Mark::new('.', "floor")));
+        .map(|square| (*square, surface_mark(view.surface(*square))));
     let terrain =
         layer(view, FeatureLayer::Terrain).filter(|(square, _)| view.floor.contains_key(square));
     let objects = layer(view, FeatureLayer::Object);
@@ -124,6 +127,13 @@ fn label_marks(label: &RoomLabel) -> impl Iterator<Item = (Point, Mark)> + '_ {
         .chars()
         .zip(0..)
         .map(|(glyph, offset)| (label.square + Point::new(offset, 0), Mark::new(glyph, "")))
+}
+
+fn surface_mark(surface: Surface) -> Mark {
+    match surface {
+        Surface::Floor => Mark::new('.', "floor"),
+        Surface::Ground => Mark::new('\'', "ground"),
+    }
 }
 
 fn feature_mark(feature: &Feature) -> Mark {
@@ -212,6 +222,19 @@ mod tests {
         );
         assert!(
             text.contains("legend: # wall, . floor, L locked, O pillar"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn outside_ground_has_no_wall_around_it() {
+        let source = "room 1 \"A\" 1,0 3x2\n  door south@1\noutside 0,2 5x2\n";
+        let dungeon = lay_out(parse(source).unwrap()).unwrap();
+        let text = render(&View::overview(&dungeon));
+        let rows = "  -1  #####\n   0  #.1.#\n   1  #...#\n   2  ''+''\n   3  '''''\n   4 \n";
+        assert!(text.contains(rows), "{text}");
+        assert!(
+            text.ends_with("legend: # wall, ' ground, + door, . floor\n"),
             "{text}"
         );
     }

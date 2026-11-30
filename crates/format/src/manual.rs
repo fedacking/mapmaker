@@ -206,6 +206,7 @@ mod tests {
             Keyword::Label => "label 0,0",
             Keyword::Phase => "phase \"P\"",
             Keyword::Corridor => "corridor 0,0 -> 0,3",
+            Keyword::Outside => "outside 0,0 2x2",
             Keyword::Door => "door 1,0 v",
             Keyword::Wall => "wall 0,0 -> 1,0",
             Keyword::Token => "token T 0,0",
