@@ -8,7 +8,7 @@ use mapmaker_format::grid::{Point, Rect, Size};
 use mapmaker_format::model::{Contents, Map, Token, Wall};
 use mapmaker_format::vocab::DoorKind;
 
-use crate::layout::{Dungeon, Owner, PlacedRoom, collapsed_squares};
+use crate::layout::{Dungeon, Owner, PlacedRoom, collapsed_squares, hidden_by_number};
 use crate::view::{self, token_rect};
 
 pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
@@ -26,6 +26,25 @@ pub fn duplicate_ids(map: &Map) -> Vec<Diagnostic> {
                     room.id, first.line
                 ),
             ))
+        })
+        .collect()
+}
+
+/// A room has one number, so every `label` line after its first is an error.
+pub fn repeated_labels(map: &Map) -> Vec<Diagnostic> {
+    map.rooms
+        .iter()
+        .filter_map(|room| Some((room, room.labels.split_first()?)))
+        .flat_map(|(room, (first, later))| {
+            later.iter().map(move |label| {
+                Diagnostic::new(
+                    label.line,
+                    format!(
+                        "room {} already has a label on line {}",
+                        room.id, first.line
+                    ),
+                )
+            })
         })
         .collect()
 }
@@ -52,6 +71,8 @@ pub fn warnings(dungeon: &Dungeon) -> Vec<Diagnostic> {
     let floor = dungeon.floor(|_| false);
     let mut warnings = overlapping_rooms(dungeon);
     warnings.extend(contents_outside_rooms(dungeon));
+    warnings.extend(labels_off_the_floor(dungeon));
+    warnings.extend(labels_on_objects_or_captions(dungeon));
     warnings.extend(tokens_off_the_floor(dungeon, &floor));
     warnings.extend(tokens_in_collapsed_space(dungeon));
     warnings.extend(closed_rooms_asking_for_battle_maps(dungeon));
@@ -96,6 +117,48 @@ fn contents_outside_rooms(dungeon: &Dungeon) -> Vec<Diagnostic> {
                     ),
                 ))
             })
+        })
+        .collect()
+}
+
+fn labels_off_the_floor(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .zip(&dungeon.map.rooms)
+        .filter(|(placed, _)| !placed.squares.contains(&placed.label))
+        .filter_map(|(placed, room)| {
+            let label = room.labels.first()?;
+            Some(Diagnostic::new(
+                label.line,
+                format!(
+                    "label is not on the floor of room {} (square {}); positions in a room are relative to its top-left corner",
+                    room.id, placed.label
+                ),
+            ))
+        })
+        .collect()
+}
+
+/// A room's number is drawn as an opaque disc, so a `label` on an object, an
+/// object's caption or a terrain caption hides it on the GM overview. A closed
+/// room draws no number, so its label hides nothing.
+fn labels_on_objects_or_captions(dungeon: &Dungeon) -> Vec<Diagnostic> {
+    dungeon
+        .rooms
+        .iter()
+        .zip(&dungeon.map.rooms)
+        .filter(|(placed, _)| !placed.closed)
+        .filter(|(placed, _)| hidden_by_number(&placed.contents).contains(&placed.label))
+        .filter_map(|(placed, room)| {
+            let label = room.labels.first()?;
+            Some(Diagnostic::new(
+                label.line,
+                format!(
+                    "label covers an object or a caption in room {} (square {}); the number would hide it",
+                    room.id, placed.label
+                ),
+            ))
         })
         .collect()
 }
@@ -275,6 +338,70 @@ mod tests {
                 .any(|warning| warning.contains("outside room 1")),
             "{found:?}"
         );
+    }
+
+    #[test]
+    fn warns_about_a_label_off_the_floor() {
+        let found = warnings(
+            "room 1 \"Hall\" 2,2 4x4\n  label 9,1\nroom 2 \"Offices\" poly 10,0 24,0 24,6 16,6 16,14 10,14\n  label 10,10\n",
+        );
+        assert_eq!(
+            found,
+            [
+                "label is not on the floor of room 1 (square 11,3); positions in a room are relative to its top-left corner",
+                "label is not on the floor of room 2 (square 20,10); positions in a room are relative to its top-left corner",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_label_on_the_floor_is_fine() {
+        let found = warnings("room 1 \"Hall\" 2,2 4x4\n  label 1,1\n");
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn a_second_label_in_a_room_is_reported() {
+        let source = "room 1 \"Hall\" 0,0 4x4\n  label 1,1\n  label 2,2\n";
+        let diagnostics = match parse(source).and_then(lay_out) {
+            Ok(dungeon) => dungeon.warnings,
+            Err(errors) => errors,
+        };
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("label")),
+            "{diagnostics:?}"
+        );
+    }
+
+    #[test]
+    fn warns_about_a_label_on_an_object() {
+        let found = warnings("room 1 \"Hall\" 0,0 6x6\n  chest 2,2\n  label 2,2\n");
+        assert!(
+            found.iter().any(|warning| warning.contains("label")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn warns_about_a_label_on_a_terrain_caption() {
+        let found = warnings("room 1 \"A\" 0,0 6x4\n  water 0,0 6x2 \"Pool\"\n  label 2,1\n");
+        assert_eq!(
+            found,
+            [
+                "label covers an object or a caption in room 1 (square 2,1); the number would hide it"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_label_in_a_closed_room_hides_nothing() {
+        // A closed room draws no number, so its label covers nothing.
+        let found = warnings(
+            "room 9 \"Vault\" 0,0 4x4\n  collapsed all\n  chest 1,1 \"Gold\"\n  label 1,1\n",
+        );
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]

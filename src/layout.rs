@@ -204,6 +204,7 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
         .collect::<Result<_, _>>()
         .map_err(|error| vec![error])?;
     let mut errors = checks::duplicate_ids(&map);
+    errors.extend(checks::repeated_labels(&map));
     errors.extend(checks::diagonal_walls(&map));
 
     let mut doors = Vec::new();
@@ -271,8 +272,9 @@ fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnosti
     let mut contents = place_contents(&room.contents, origin, &room.shape);
     contents.features.extend(cell_features(room));
     let label = room
-        .label
-        .map(|label| label + origin)
+        .labels
+        .first()
+        .map(|label| label.at + origin)
         .unwrap_or_else(|| default_label(&squares, &bounds, &contents, top_level));
     let phases = room
         .phases
@@ -378,12 +380,23 @@ fn cell_features(room: &Room) -> Vec<Feature> {
         .collect()
 }
 
-/// The floor square nearest the room's centre that is clear of objects, their
-/// labels, terrain captions and terrain that `keeps_number_off` (the room's
-/// own or the top level's), preferring squares off the room's edge (where
-/// doors go). When no square is clear, as in a room whose whole floor is
-/// `void`, the number still goes on the nearest square: the GM needs it, and
-/// there is nowhere else to put it.
+/// The square for a room's number when it has no `label` line. Floor squares
+/// are compared on each rule in turn, the next one breaking ties:
+/// 1. clear of everything in [`number_blockers`]: objects, captions and
+///    terrain that `keeps_number_off`, the room's own or the top level's;
+/// 2. fewest of the four squares beside it off the room's floor;
+/// 3. fewest of the four diagonal squares off the room's floor;
+/// 4. nearest the centre of the room's bounds;
+/// 5. first in reading order (row by row, left to right).
+///
+/// The number is a disc about one square across, so it crosses a wall beside
+/// its square but clears a corner that only touches the square diagonally.
+/// In a rectangle the winner is the clear square nearest the centre that is
+/// off the edge (where doors go); in an L-shaped or ragged room the rules keep
+/// the number out of the bends, and in an L with arms two squares wide they
+/// put it on the square where the arms meet. Being blocked only ranks a
+/// square last: in a room whose whole floor is `void`, the number still goes
+/// in the room, because the GM needs it and there is nowhere else to put it.
 fn default_label(
     squares: &BTreeSet<Point>,
     bounds: &Rect,
@@ -396,44 +409,87 @@ fn default_label(
         2 * bounds.left() + bounds.size.width,
         2 * bounds.top() + bounds.size.height,
     );
-    let mut by_distance: Vec<Point> = squares.iter().copied().collect();
-    by_distance.sort_by_key(|square| {
-        squared_length(Point::new(2 * square.x + 1, 2 * square.y + 1) - centre)
-    });
-    let clear: Vec<Point> = by_distance
+    squares
         .iter()
         .copied()
-        .filter(|square| !blocked.contains(square))
-        .collect();
-    let inner = bounds.grow(-1);
-    let first_inner = clear.iter().find(|square| inner.contains(**square));
-    first_inner
-        .or(clear.first())
-        .or(by_distance.first())
-        .copied()
+        .min_by_key(|square| LabelFit {
+            blocked: blocked.contains(square),
+            rock: rock_around(*square, squares),
+            distance: squared_length(Point::new(2 * square.x + 1, 2 * square.y + 1) - centre),
+        })
         .unwrap_or(bounds.origin)
 }
 
-/// Squares the room's number should stay off: the room's objects and the row
-/// their caption is written in, the squares the room's terrain captions
-/// cover, and terrain that `keeps_number_off`, the room's own or the top
-/// level's.
+/// How well a square suits a room's number, for [`default_label`]. Smaller is
+/// better, compared field by field in order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct LabelFit {
+    blocked: bool,
+    rock: RockAround,
+    /// From the centre of the room's bounds, squared and in half squares.
+    distance: i32,
+}
+
+/// How many of a square's eight neighbours are off the floor, the four beside
+/// it first: their walls are the ones a room number would cross.
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct RockAround {
+    beside: usize,
+    diagonal: usize,
+}
+
+fn rock_around(square: Point, floor: &BTreeSet<Point>) -> RockAround {
+    let diagonals = [
+        Point::new(-1, -1),
+        Point::new(1, -1),
+        Point::new(1, 1),
+        Point::new(-1, 1),
+    ]
+    .map(|offset| square + offset);
+    RockAround {
+        beside: count_off_floor(square.neighbours(), floor),
+        diagonal: count_off_floor(diagonals, floor),
+    }
+}
+
+fn count_off_floor(squares: [Point; 4], floor: &BTreeSet<Point>) -> usize {
+    squares
+        .into_iter()
+        .filter(|square| !floor.contains(square))
+        .count()
+}
+
+/// Every square the room's number should stay off: the squares where it would
+/// hide something ([`hidden_by_number`]) and terrain that `keeps_number_off`,
+/// the room's own or the top level's.
 fn number_blockers(own: &Contents, top_level: &Contents) -> BTreeSet<Point> {
-    let objects = own
+    let terrain = [own, top_level]
+        .into_iter()
+        .flat_map(|contents| &contents.features)
+        .filter(|feature| keeps_number_off(feature.kind))
+        .flat_map(|feature| feature.shape.squares());
+    hidden_by_number(own).into_iter().chain(terrain).collect()
+}
+
+/// The squares a room number would hide something on: each object's squares,
+/// the row under it where its caption is written, and the squares a terrain
+/// caption covers.
+pub fn hidden_by_number(contents: &Contents) -> BTreeSet<Point> {
+    let objects = contents
         .features
         .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
         .flat_map(|feature| {
             let bounds = feature.shape.bounds();
-            let label_row = bounds
+            let caption_row = bounds
                 .zip(feature.label.as_deref())
-                .map(|(bounds, label)| caption_area(bounds, label));
+                .map(|(bounds, caption)| caption_area(bounds, caption));
             bounds
                 .into_iter()
-                .chain(label_row)
+                .chain(caption_row)
                 .flat_map(|rect| rect.squares())
         });
-    let terrain_captions = own
+    let terrain_captions = contents
         .features
         .iter()
         .filter_map(|feature| {
@@ -441,12 +497,7 @@ fn number_blockers(own: &Contents, top_level: &Contents) -> BTreeSet<Point> {
             Some(text_area(row, feature.label.as_deref()?))
         })
         .flat_map(|rect| rect.squares());
-    let terrain = [own, top_level]
-        .into_iter()
-        .flat_map(|contents| &contents.features)
-        .filter(|feature| keeps_number_off(feature.kind))
-        .flat_map(|feature| feature.shape.squares());
-    objects.chain(terrain_captions).chain(terrain).collect()
+    objects.chain(terrain_captions).collect()
 }
 
 /// Terrain the room's number is not put on, because a number there would
@@ -874,8 +925,8 @@ mod tests {
         assert_ne!(room.label.y, caption_row, "{:?}", room.label);
     }
 
-    /// A room with no floor but void falls back to the nearest square: the
-    /// GM still needs the number.
+    /// A room with no floor but void still gets its number, on the square the
+    /// other rules rank best: the GM still needs the number.
     #[test]
     fn a_room_that_is_all_void_still_gets_its_number() {
         let dungeon = dungeon("room 1 \"A\" 0,0 3x3\n  void all\n");
@@ -898,6 +949,49 @@ mod tests {
             dungeon.corridors[0]
                 .squares
                 .contains(&Point::new(door.start.x, door.start.y))
+        );
+    }
+
+    #[test]
+    fn room_number_stays_out_of_the_bend_of_an_l() {
+        let dungeon = dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n");
+        let room = &dungeon.rooms[0];
+        assert_eq!(room.label, Point::new(6, 4));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround::default()
+        );
+    }
+
+    /// The blocked squares come first, and the rock around a square still
+    /// ranks the clear ones: with a void over 6,4, the number goes to the
+    /// nearest clear square with floor all around it, not to a void or a wall.
+    #[test]
+    fn room_number_keeps_off_a_void_and_out_of_the_bend() {
+        let dungeon =
+            dungeon("room 23 \"Offices\" poly 0,0 14,0 14,6 6,6 6,14 0,14\n  void 5,3 3x3\n");
+        let room = &dungeon.rooms[0];
+        assert_eq!(room.label, Point::new(4, 6));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround::default()
+        );
+    }
+
+    #[test]
+    fn room_number_in_a_narrow_l_goes_where_the_arms_meet() {
+        // Arms two squares wide: no square has all eight neighbours on the floor.
+        // Square 1,1 is the only one with floor on all four sides; its one rock
+        // neighbour is diagonal, at the inner corner, out of the number's reach.
+        let dungeon = dungeon("room 1 \"Corner\" poly 0,0 6,0 6,2 2,2 2,6 0,6\n");
+        let room = &dungeon.rooms[0];
+        assert_eq!(room.label, Point::new(1, 1));
+        assert_eq!(
+            rock_around(room.label, &room.squares),
+            RockAround {
+                beside: 0,
+                diagonal: 1
+            }
         );
     }
 

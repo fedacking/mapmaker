@@ -35,8 +35,10 @@ pub struct Room {
     pub id: String,
     pub name: String,
     pub shape: Shape,
-    /// Where the room's number goes, relative to the room.
-    pub label: Option<Point>,
+    /// Every `label` line, in order. Layout puts the number on the first; a
+    /// room should have at most one, and checks report any after it. With
+    /// none, layout picks a square.
+    pub labels: Vec<Label>,
     pub battle: bool,
     /// Open to the sky (`outdoors`): drawn as ground rather than floor.
     pub outdoors: bool,
@@ -57,6 +59,14 @@ impl Room {
     pub fn all_contents(&self) -> impl Iterator<Item = &Contents> {
         std::iter::once(&self.contents).chain(self.phases.iter().map(|phase| &phase.contents))
     }
+}
+
+/// A `label X,Y` line: the square, relative to the room, that the room's
+/// number is drawn on in the GM overview.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Label {
+    pub at: Point,
+    pub line: usize,
 }
 
 /// Open ground outside any room, from an `outside` line.
