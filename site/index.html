@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mapmaker</title>
+<meta name="description" content="Dungeon maps from a text file: a numbered GM overview and gridded battle maps, as SVG.">
+<style>
+  :root {
+    --paper: #f3eee1;
+    --card: #fdfcf8;
+    --ink: #26231f;
+    --muted: #5c564c;
+    --rule: #d8d0bd;
+    --accent: #b8322a;
+    --water: #b9d9e6;
+    --code-bg: #26231f;
+    --code-ink: #f3eee1;
+    --code-key: #f0a030;
+    --code-str: #b9d9e6;
+    --code-num: #e8b4ab;
+    --code-dim: #9a9284;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #1d1b18;
+      --card: #26231f;
+      --ink: #f3eee1;
+      --muted: #b4ac9c;
+      --rule: #3b3530;
+      --accent: #e0645a;
+      --code-bg: #12110f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #1d1b18;
+    --card: #26231f;
+    --ink: #f3eee1;
+    --muted: #b4ac9c;
+    --rule: #3b3530;
+    --accent: #e0645a;
+    --code-bg: #12110f;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 18px/1.6 Georgia, "Times New Roman", serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 0 16px 64px; }
+  a { color: var(--accent); }
+  h1, h2, h3 { line-height: 1.15; margin: 0; }
+  h2 { font-size: 1.8rem; margin: 0 0 16px; }
+  h3 { font-size: 1.25rem; margin: 40px 0 12px; }
+  p { margin: 0 0 16px; }
+  section { padding: 56px 0 0; border-top: 1px solid var(--rule); margin-top: 56px; }
+
+  /* Hero */
+  header { padding: 72px 0 0; }
+  header h1 { font-size: clamp(2.6rem, 9vw, 4.2rem); letter-spacing: -0.02em; }
+  .tagline { font-size: 1.4rem; font-style: italic; color: var(--muted); margin: 8px 0 20px; }
+  .lede { font-size: 1.15rem; max-width: 36em; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .button {
+    display: inline-block; padding: 10px 20px; border-radius: 4px;
+    border: 2px solid var(--ink); color: var(--ink); text-decoration: none; font-weight: bold;
+  }
+  .button.primary { background: var(--ink); color: var(--paper); }
+  .button:hover { border-color: var(--accent); }
+  .button.primary:hover { background: var(--accent); }
+
+  /* Lists */
+  ul { padding-left: 1.2em; margin: 0 0 16px; }
+  li { margin-bottom: 8px; }
+  li strong { color: var(--ink); }
+
+  /* Code */
+  pre {
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 16px 20px; border-radius: 6px; overflow-x: auto;
+    font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 0 0 20px;
+  }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.88em; }
+  p code { background: var(--card); border: 1px solid var(--rule); padding: 1px 5px; border-radius: 3px; }
+  .kw { color: var(--code-key); }
+  .str { color: var(--code-str); }
+  .num { color: var(--code-num); }
+  .cmt { color: var(--code-dim); }
+
+  /* Maps */
+  figure { margin: 0 0 16px; }
+  .map {
+    display: block; width: 100%; height: auto;
+    border: 1px solid var(--rule); border-radius: 6px;
+    box-shadow: 0 2px 12px rgba(38, 35, 31, 0.12);
+  }
+  figcaption { font-size: 0.95rem; color: var(--muted); font-style: italic; margin-top: 8px; }
+  .battle { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 640px) {
+    .battle { grid-template-columns: 1fr; }
+  }
+
+  footer { color: var(--muted); font-size: 0.95rem; margin-top: 40px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>mapmaker</h1>
+  <p class="tagline">Dungeon maps from a text file.</p>
+  <p class="lede">Write your dungeon one fact per line. mapmaker draws it: a numbered map for the GM and gridded battle maps for the table.</p>
+  <div class="actions">
+    <a class="button primary" href="https://github.com/fedacking/mapmaker">Get it on GitHub</a>
+    <a class="button" href="https://github.com/fedacking/mapmaker/blob/master/MANUAL.md">Read the manual</a>
+  </div>
+</header>
+
+<section>
+  <h2>What it's for</h2>
+  <p>You're prepping a session. You know the dungeon: five rooms, a flooded nave, an eel in a tidal pool, a secret door to the reliquary. You don't want to spend an evening pushing walls around in a drawing program, and you want to change room 3 next week without redrawing everything.</p>
+  <p>mapmaker turns a short <code>.dungeon</code> file into SVG maps:</p>
+  <ul>
+    <li><strong>A GM overview.</strong> Every room numbered, with a key beside the map. Secret doors and traps are marked.</li>
+    <li><strong>Battle maps.</strong> One per set-piece room and phase, at 1 square = 5 ft, with lettered and numbered edges. Made for players: secret doors are plain wall, and traps and hidden monsters are left off.</li>
+  </ul>
+  <p>The file is plain text, so it lives in git, diffs cleanly and sits in your Obsidian vault next to your notes.</p>
+</section>
+
+<section>
+  <h2>An example: The Drowned Chapel</h2>
+  <p>A flooded shrine of a forgotten sea god, now a sahuagin lair. Here is its main room, the nave:</p>
+<pre><code><span class="kw">room</span> <span class="num">3</span> <span class="str">"Flooded Nave"</span> <span class="num">0,10 12x10</span> battle
+  <span class="kw">note</span> <span class="str">"Knee-deep water (difficult terrain)."</span>
+  <span class="kw">pillar</span> <span class="num">2,2</span>
+  <span class="kw">pillar</span> <span class="num">9,2</span>
+  <span class="kw">pillar</span> <span class="num">2,7</span>
+  <span class="kw">pillar</span> <span class="num">9,7</span>
+  <span class="kw">water</span> <span class="num">0,5 12x5</span>
+  <span class="kw">statue</span> <span class="num">5,1 2x2</span> <span class="str">"Dagon idol"</span>
+  <span class="kw">trap</span> <span class="num">5,4</span> <span class="str">"Pressure plate, opens sluice"</span>
+  <span class="kw">phase</span> <span class="str">"Ambush"</span>
+    <span class="kw">token</span> S1 <span class="num">3,8</span> <span class="str">"Sahuagin"</span>
+    <span class="kw">token</span> S2 <span class="num">8,8</span> <span class="str">"Sahuagin"</span>
+    <span class="kw">token</span> S3 <span class="num">6,9</span> <span class="str">"Sahuagin priest"</span></code></pre>
+  <p>Rooms are placed on a grid and their contents go inside them. Corridors join named spots on the walls and route themselves:</p>
+<pre><code><span class="kw">corridor</span> 3.east@7 -&gt; 4.west@4
+<span class="kw">door</span> 3.east@7 secret</code></pre>
+  <p>One command renders the whole dungeon:</p>
+<pre><code>mapmaker render drowned-chapel.dungeon</code></pre>
+
+  <h3>The GM overview</h3>
+  <figure>
+    <a href="drowned-chapel-overview.svg"><img class="map" src="drowned-chapel-overview.svg" alt="GM overview of The Drowned Chapel"></a>
+    <figcaption>Five rooms, a numbered key, the trap and the secret door to the reliquary. Click any map to open it full size.</figcaption>
+  </figure>
+
+  <h3>The battle maps</h3>
+  <figure>
+    <div class="battle">
+      <a href="drowned-chapel-3-p1-ambush.svg"><img class="map" src="drowned-chapel-3-p1-ambush.svg" alt="Battle map: Flooded Nave, phase 1, Ambush"></a>
+      <a href="drowned-chapel-3-p2-the-sluice-opens.svg"><img class="map" src="drowned-chapel-3-p2-the-sluice-opens.svg" alt="Battle map: Flooded Nave, phase 2, The Sluice Opens"></a>
+      <a href="drowned-chapel-5.svg"><img class="map" src="drowned-chapel-5.svg" alt="Battle map: Eel Grotto"></a>
+    </div>
+    <figcaption>The nave gets a map per phase: the ambush, then the sluice flooding the room. The secret door shows as wall, and the eel hiding in the grotto isn't drawn.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Try it</h2>
+<pre><code>cargo build --release
+mapmaker check  examples/drowned-chapel.dungeon   <span class="cmt"># errors and layout warnings</span>
+mapmaker ascii  examples/drowned-chapel.dungeon   <span class="cmt"># preview in the terminal</span>
+mapmaker render examples/drowned-chapel.dungeon   <span class="cmt"># write the SVGs</span></code></pre>
+  <p><code>check</code> points at the line when a door opens onto rock or a corridor cuts through the wrong room. <code>ascii</code> shows the map in your terminal while you edit.</p>
+  <footer>
+    Free and open source under the MIT license.
+    <a href="https://github.com/fedacking/mapmaker">github.com/fedacking/mapmaker</a>
+  </footer>
+</section>
+
+</main>
+</body>
+</html>
