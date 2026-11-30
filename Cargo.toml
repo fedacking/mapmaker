@@ -3,7 +3,7 @@ members = [".", "crates/format"]
 
 [package]
 name = "mapmaker"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Dungeon maps (GM overview and battle maps) from a text description"
 license = "MIT"
