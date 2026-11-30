@@ -13,7 +13,7 @@ use std::fmt;
 pub use parse::parse;
 
 /// An error or warning tied to a line of the source file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Diagnostic {
     pub line: usize,
     pub message: String,

@@ -89,18 +89,13 @@ fn print_diagnostics(file: &Path, kind: &str, diagnostics: &[Diagnostic]) {
 
 fn summary(file: &Path, dungeon: &Dungeon) -> String {
     let rooms = &dungeon.map.rooms;
-    let battle_maps: usize = rooms
-        .iter()
-        .filter(|room| room.has_battle_map())
-        .map(|room| room.phases.len().max(1))
-        .sum();
     format!(
         "{}: {} rooms, {} corridors, {} doors, {} battle maps, {} warnings",
         file.display(),
         rooms.len(),
         dungeon.map.corridors.len(),
         dungeon.doors.iter().filter(|door| !door.implicit).count(),
-        battle_maps,
+        view::battle_maps(dungeon).len(),
         dungeon.warnings.len()
     )
 }
@@ -123,41 +118,34 @@ fn render(
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("map");
-    let mut documents = vec![(format!("{stem}-overview.svg"), svg::overview(dungeon, px))];
-    for (room_index, room) in dungeon
-        .map
-        .rooms
-        .iter()
-        .enumerate()
-        .filter(|(_, room)| room.has_battle_map())
-    {
-        let base = format!("{stem}-{}", slug(&room.id));
-        if room.phases.is_empty() {
-            let focus = Focus {
-                room: room_index,
-                phase: None,
-            };
-            documents.push((
-                format!("{base}.svg"),
-                svg::battle_map(dungeon, focus, audience, battle_px),
-            ));
-        }
-        for (phase_index, phase) in room.phases.iter().enumerate() {
-            let focus = Focus {
-                room: room_index,
-                phase: Some(phase_index),
-            };
-            let name = format!("{base}-p{}-{}.svg", phase_index + 1, slug(&phase.name));
-            documents.push((name, svg::battle_map(dungeon, focus, audience, battle_px)));
-        }
-    }
-    for (name, document) in documents {
+    let overview = (format!("{stem}-overview.svg"), svg::overview(dungeon, px));
+    let battle_maps = view::battle_maps(dungeon).into_iter().map(|focus| {
+        (
+            battle_map_name(dungeon, stem, focus),
+            svg::battle_map(dungeon, focus, audience, battle_px),
+        )
+    });
+    for (name, document) in std::iter::once(overview).chain(battle_maps) {
         let path = directory.join(name);
         ::svg::save(&path, &document)
             .map_err(|error| Failure::Message(format!("{}: {error}", path.display())))?;
         println!("{}", path.display());
     }
     Ok(())
+}
+
+/// The file name of a battle map: NAME-ROOM.svg, or NAME-ROOM-pN-PHASE.svg
+/// for a phase.
+fn battle_map_name(dungeon: &Dungeon, stem: &str, focus: Focus) -> String {
+    let room = &dungeon.map.rooms[focus.room];
+    let base = format!("{stem}-{}", slug(&room.id));
+    match focus.phase {
+        None => format!("{base}.svg"),
+        Some(phase) => {
+            let name = slug(&room.phases[phase].name);
+            format!("{base}-p{}-{name}.svg", phase + 1)
+        }
+    }
 }
 
 fn preview(
@@ -261,6 +249,41 @@ mod tests {
     }
 
     #[test]
+    fn a_choked_corridor_end_is_drawn_collapsed() {
+        let source = "room 1 \"A\" 0,0 4x4 battle\ncorridor 1.east@1 -> 9,1\ncollapsed 7,1 3x1\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.warnings.is_empty(), "{:?}", dungeon.warnings);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(overview.contains("id=\"collapsed\""), "{overview}");
+        assert!(overview.contains("fill=\"url(#collapsed)\""), "{overview}");
+    }
+
+    /// Where `text` first appears in `document`.
+    fn offset(document: &str, text: &str) -> usize {
+        document
+            .find(text)
+            .unwrap_or_else(|| panic!("no {text:?} in {document}"))
+    }
+
+    #[test]
+    fn the_key_lists_closed_rooms_last_under_closed() {
+        let source = "room 1 \"Office\" 0,0 3x2\n  collapsed all\nroom 2 \"Hall\" 3,0 4x2\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(offset(&overview, "2. Hall") < offset(&overview, "Closed"));
+        assert!(offset(&overview, "Closed") < offset(&overview, "1. Office"));
+    }
+
+    #[test]
+    fn the_key_lists_no_battle_map_for_a_closed_room() {
+        let source = "room 1 \"Hall\" 0,0 6x6\nroom 9 \"Counting House\" -10,10 8x8 battle\n  collapsed all\n";
+        let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        assert!(dungeon.rooms[1].closed);
+        let overview = svg::overview(&dungeon, 28).to_string();
+        assert!(!overview.contains("Battle map"), "{overview}");
+    }
+
+    #[test]
     fn townhouse_renders_cleanly() {
         let source = include_str!("../examples/townhouse.dungeon");
         let dungeon = layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
@@ -284,5 +307,21 @@ mod tests {
         assert!(
             !players.contains("open to the undercroft") && players.contains("stroke-dasharray")
         );
+        // So does its collapsed corner, on both maps.
+        assert!(gm.contains("url(#collapsed)") && players.contains("url(#collapsed)"));
+        // The counting house is closed: no number on the map, listed last under "Closed".
+        let numbered = View::overview(&dungeon).room_labels;
+        assert!(numbered.iter().all(|label| label.id != "9"));
+        assert!(offset(&overview, "8. Hoist") < offset(&overview, "Closed"));
+        assert!(offset(&overview, "Closed") < offset(&overview, "9. Counting House"));
+        // It is the only closed room; the collapsed gallery corner closes nothing.
+        let closed: Vec<&str> = dungeon
+            .rooms
+            .iter()
+            .zip(&dungeon.map.rooms)
+            .filter(|(placed, _)| placed.closed)
+            .map(|(_, room)| room.id.as_str())
+            .collect();
+        assert_eq!(closed, ["9"]);
     }
 }

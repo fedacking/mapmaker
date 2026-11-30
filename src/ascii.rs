@@ -151,6 +151,7 @@ fn feature_glyph(kind: FeatureKind) -> char {
         FeatureKind::Rubble => ':',
         FeatureKind::Pit => '_',
         FeatureKind::Void => 'v',
+        FeatureKind::Collapsed => '%',
         FeatureKind::Lava => '!',
         FeatureKind::Mud => ',',
         FeatureKind::Ice => '-',
@@ -251,6 +252,19 @@ mod tests {
         assert!(text.contains(rows), "{text}");
         assert!(
             text.ends_with("legend: # wall, . floor, v void\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_closed_room_is_marked_collapsed_with_no_number() {
+        let source = "room 1 \"Hall\" 0,0 4x2\nroom 2 \"Office\" 4,0 3x2\n  collapsed all\n";
+        let dungeon = lay_out(parse(source).unwrap()).unwrap();
+        let text = render(&View::overview(&dungeon));
+        let rows = "   0 #.1..%%%#\n   1 #....%%%#\n";
+        assert!(text.contains(rows), "{text}");
+        assert!(
+            text.ends_with("legend: # wall, % collapsed, . floor\n"),
             "{text}"
         );
     }

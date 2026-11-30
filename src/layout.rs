@@ -84,6 +84,11 @@ pub struct PlacedRoom {
     pub contents: Contents,
     /// In map coordinates.
     pub phases: Vec<Phase>,
+    /// Collapsed terrain covers every square: the room is out of play, so the
+    /// overview drops its number, the key lists it under "Closed", and it gets
+    /// no battle map. The room's own contents and the top level count; phases
+    /// don't.
+    pub closed: bool,
 }
 
 impl PlacedRoom {
@@ -145,6 +150,13 @@ impl Dungeon {
         self.map.rooms.iter().position(|room| room.id == id)
     }
 
+    /// Whether the room at this index gets battle maps: it asks for them
+    /// (`battle` or phases) and is not closed, since a closed room is out of
+    /// play.
+    pub fn has_battle_map(&self, room: usize) -> bool {
+        self.map.rooms[room].has_battle_map() && !self.rooms[room].closed
+    }
+
     /// Every open square and its owner, leaving out corridors for which
     /// `hide` is true. Rooms cover corridors, and both cover `outside`
     /// ground. Where rooms overlap, the earlier room owns the square.
@@ -188,7 +200,7 @@ pub fn lay_out(map: Map) -> Result<Dungeon, Vec<Diagnostic>> {
     let rooms: Vec<PlacedRoom> = map
         .rooms
         .iter()
-        .map(place_room)
+        .map(|room| place_room(room, &map.contents))
         .collect::<Result<_, _>>()
         .map_err(|error| vec![error])?;
     let mut errors = checks::duplicate_ids(&map);
@@ -243,7 +255,10 @@ fn outside_squares(map: &Map) -> BTreeSet<Point> {
         .collect()
 }
 
-fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
+/// The room in map coordinates. `top_level` is the map's own contents: its
+/// terrain can keep the room's number off squares, and its collapsed terrain
+/// can close the room.
+fn place_room(room: &Room, top_level: &Contents) -> Result<PlacedRoom, Diagnostic> {
     let squares: BTreeSet<Point> = room.shape.squares().into_iter().collect();
     let bounds = room
         .shape
@@ -258,7 +273,7 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
     let label = room
         .label
         .map(|label| label + origin)
-        .unwrap_or_else(|| default_label(&squares, &bounds, &contents));
+        .unwrap_or_else(|| default_label(&squares, &bounds, &contents, top_level));
     let phases = room
         .phases
         .iter()
@@ -267,13 +282,31 @@ fn place_room(room: &Room) -> Result<PlacedRoom, Diagnostic> {
             ..phase.clone()
         })
         .collect();
+    let closed = is_closed(&squares, &contents, top_level);
     Ok(PlacedRoom {
         squares,
         bounds,
         label,
         contents,
         phases,
+        closed,
     })
+}
+
+/// Whether collapsed terrain, from the room's own contents or the top level,
+/// covers every one of the room's squares.
+fn is_closed(squares: &BTreeSet<Point>, own: &Contents, top_level: &Contents) -> bool {
+    squares.is_subset(&collapsed_squares(&[own, top_level]))
+}
+
+/// Every square that collapsed terrain in these contents covers.
+pub fn collapsed_squares(contents: &[&Contents]) -> BTreeSet<Point> {
+    contents
+        .iter()
+        .flat_map(|contents| &contents.features)
+        .filter(|feature| feature.kind == FeatureKind::Collapsed)
+        .flat_map(|feature| feature.shape.squares())
+        .collect()
 }
 
 /// A room's or phase's contents in map coordinates: moved by the room's
@@ -346,12 +379,18 @@ fn cell_features(room: &Room) -> Vec<Feature> {
 }
 
 /// The floor square nearest the room's centre that is clear of objects, their
-/// labels, terrain captions and terrain that `keeps_number_off`, preferring
-/// squares off the room's edge (where doors go). When no square is clear, as
-/// in a room whose whole floor is `void`, the number still goes on the
-/// nearest square: the GM needs it, and there is nowhere else to put it.
-fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) -> Point {
-    let blocked = number_blockers(contents);
+/// labels, terrain captions and terrain that `keeps_number_off` (the room's
+/// own or the top level's), preferring squares off the room's edge (where
+/// doors go). When no square is clear, as in a room whose whole floor is
+/// `void`, the number still goes on the nearest square: the GM needs it, and
+/// there is nowhere else to put it.
+fn default_label(
+    squares: &BTreeSet<Point>,
+    bounds: &Rect,
+    own: &Contents,
+    top_level: &Contents,
+) -> Point {
+    let blocked = number_blockers(own, top_level);
     // Doubled coordinates put the room's centre and each square's centre on whole numbers.
     let centre = Point::new(
         2 * bounds.left() + bounds.size.width,
@@ -375,11 +414,12 @@ fn default_label(squares: &BTreeSet<Point>, bounds: &Rect, contents: &Contents) 
         .unwrap_or(bounds.origin)
 }
 
-/// Squares the room's number should stay off: objects and the row their
-/// caption is written in, the squares a terrain caption covers, and terrain
-/// that `keeps_number_off`.
-fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
-    let objects = contents
+/// Squares the room's number should stay off: the room's objects and the row
+/// their caption is written in, the squares the room's terrain captions
+/// cover, and terrain that `keeps_number_off`, the room's own or the top
+/// level's.
+fn number_blockers(own: &Contents, top_level: &Contents) -> BTreeSet<Point> {
+    let objects = own
         .features
         .iter()
         .filter(|feature| feature.kind.layer() == FeatureLayer::Object)
@@ -393,7 +433,7 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
                 .chain(label_row)
                 .flat_map(|rect| rect.squares())
         });
-    let terrain_captions = contents
+    let terrain_captions = own
         .features
         .iter()
         .filter_map(|feature| {
@@ -401,21 +441,21 @@ fn number_blockers(contents: &Contents) -> BTreeSet<Point> {
             Some(text_area(row, feature.label.as_deref()?))
         })
         .flat_map(|rect| rect.squares());
-    let terrain = contents
-        .features
-        .iter()
+    let terrain = [own, top_level]
+        .into_iter()
+        .flat_map(|contents| &contents.features)
         .filter(|feature| keeps_number_off(feature.kind))
         .flat_map(|feature| feature.shape.squares());
     objects.chain(terrain_captions).chain(terrain).collect()
 }
 
 /// Terrain the room's number is not put on, because a number there would
-/// read as standing in it: a `void` is a drop. `pit` is left out so that
-/// existing maps keep their numbers where they are. This is a preference,
-/// not a rule: in a room with no other floor, `default_label` puts the
-/// number on the void anyway.
+/// read as standing in it: a `void` is a drop, and `collapsed` space is out of
+/// play. `pit` is left out so that existing maps keep their numbers where
+/// they are. This is a preference, not a rule: in a room with no other floor,
+/// `default_label` puts the number on the void anyway.
 fn keeps_number_off(kind: FeatureKind) -> bool {
-    matches!(kind, FeatureKind::Void)
+    matches!(kind, FeatureKind::Void | FeatureKind::Collapsed)
 }
 
 /// Roughly how many squares a feature caption covers, at the size the SVG
@@ -794,6 +834,35 @@ mod tests {
         let room = &dungeon.rooms[0];
         let void = room.contents.features[0].shape.squares();
         assert!(!void.contains(&room.label), "{:?}", room.label);
+    }
+
+    #[test]
+    fn the_room_number_stays_off_top_level_collapse() {
+        let dungeon = dungeon("room 1 \"A\" 0,0 4x4\ncollapsed 0,0 4x3\n");
+        let room = &dungeon.rooms[0];
+        let collapse = Rect::new(
+            Point::new(0, 0),
+            Size {
+                width: 4,
+                height: 3,
+            },
+        );
+        assert!(!collapse.contains(room.label), "{:?}", room.label);
+    }
+
+    fn closed(source: &str) -> bool {
+        dungeon(source).rooms[0].closed
+    }
+
+    #[test]
+    fn a_room_full_of_collapse_is_closed() {
+        assert!(closed("room 1 \"A\" circle 5,5 r3\n  collapsed all\n"));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n  collapsed 0,0 4x3\n"));
+        assert!(closed("room 1 \"A\" 2,2 4x4\ncollapsed 0,0 8x8\n"));
+        assert!(!closed(
+            "room 1 \"A\" 0,0 4x4\n  phase \"Cave-in\"\n    collapsed all\n"
+        ));
+        assert!(!closed("room 1 \"A\" 0,0 4x4\n"));
     }
 
     #[test]
