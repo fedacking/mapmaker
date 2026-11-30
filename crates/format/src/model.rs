@@ -38,6 +38,8 @@ pub struct Room {
     /// Where the room's number goes, relative to the room.
     pub label: Option<Point>,
     pub battle: bool,
+    /// Open to the sky (`outdoors`): drawn as ground rather than floor.
+    pub outdoors: bool,
     /// Squares shown around the room on its battle maps.
     pub margin: i32,
     pub contents: Contents,
@@ -84,6 +86,9 @@ pub enum Shape {
         origin: Point,
         rows: Vec<Vec<CellChar>>,
     },
+    /// `all`: every square of the room the line is in. Layout replaces it
+    /// with the room's shape; until then it has no squares.
+    WholeRoom,
 }
 
 impl Shape {
@@ -125,6 +130,7 @@ impl Shape {
                         .map(move |(_, x)| *origin + Point::new(x, y))
                 })
                 .collect(),
+            Shape::WholeRoom => Vec::new(),
         }
     }
 
@@ -147,6 +153,7 @@ impl Shape {
                 })
             }
             Shape::Circle { .. } | Shape::Polygon(_) => Rect::around(self.squares()),
+            Shape::WholeRoom => None,
         }
     }
 
@@ -164,6 +171,7 @@ impl Shape {
                 origin: *origin + by,
                 rows: rows.clone(),
             },
+            Shape::WholeRoom => Shape::WholeRoom,
         }
     }
 }

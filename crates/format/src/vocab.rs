@@ -62,8 +62,9 @@ pub enum Keyword {
     /// coordinates relative to the room's top-left corner (the corner of its
     /// bounding box), so moving the room moves its contents.
     ///
-    /// `battle` makes a battle map for the room; a room with phases gets one per
-    /// phase without it. `margin=N` sets how many squares around the room the
+    /// FLAGS are *Room flags*: `battle` makes a battle map for the room (a room
+    /// with phases gets one per phase without it), and `outdoors` opens the
+    /// room to the sky. `margin=N` sets how many squares around the room the
     /// battle map shows (default 2).
     ///
     /// ```dungeon
@@ -74,8 +75,9 @@ pub enum Keyword {
     ///   |#..~~..#
     ///   |..~==~..
     ///   |##....##
+    /// room 4 "Cloister" 20,0 6x6 outdoors
     /// ```
-    #[strum(message = r#"room ID "NAME" SHAPE [battle] [margin=N]"#)]
+    #[strum(message = r#"room ID "NAME" SHAPE [FLAGS] [margin=N]"#)]
     Room,
 
     /// Puts the room's number on square X,Y (relative to the room) instead of
@@ -231,6 +233,10 @@ pub enum FeatureKind {
     Rubble,
     /// A pit or chasm.
     Pit,
+    /// Open to the level below, like the floor of a gallery over a
+    /// double-height hall: a drop you can see across. Unlike `pit`, the floor
+    /// below is in view, so it is drawn pale with a dashed edge.
+    Void,
     /// Lava.
     Lava,
     /// Mud.
@@ -273,7 +279,7 @@ impl FeatureKind {
     pub fn layer(self) -> FeatureLayer {
         use FeatureKind::*;
         match self {
-            Water | Deep | Rubble | Pit | Lava | Mud | Ice => FeatureLayer::Terrain,
+            Water | Deep | Rubble | Pit | Void | Lava | Mud | Ice => FeatureLayer::Terrain,
             _ => FeatureLayer::Object,
         }
     }
@@ -406,6 +412,9 @@ pub enum TokenFlag {
 pub enum RoomFlag {
     /// Make a battle map for this room.
     Battle,
+    /// Open to the sky, like a courtyard or a cloister garth: its floor is
+    /// drawn as outdoor ground, the same as `outside`.
+    Outdoors,
 }
 
 /// Numeric options, written `NAME=N` with no spaces.
@@ -432,6 +441,8 @@ pub enum ShapeKeyword {
     Poly,
     /// `cells X,Y`: rooms only. The shape is drawn in `|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length.
     Cells,
+    /// `all`: terrain in a room or phase only. Every square of the room, so `void all` opens the whole room to the level below.
+    All,
 }
 
 /// One character in a `cells` row.
@@ -457,6 +468,9 @@ pub enum CellChar {
     /// Floor with a pit.
     #[strum(serialize = "_")]
     Pit,
+    /// Floor open to the level below (`void`).
+    #[strum(serialize = "v")]
+    Void,
     /// Floor with a pillar.
     #[strum(serialize = "O")]
     Pillar,
@@ -475,6 +489,7 @@ impl CellChar {
             CellChar::Deep => Some(FeatureKind::Deep),
             CellChar::Rubble => Some(FeatureKind::Rubble),
             CellChar::Pit => Some(FeatureKind::Pit),
+            CellChar::Void => Some(FeatureKind::Void),
             CellChar::Pillar => Some(FeatureKind::Pillar),
         }
     }

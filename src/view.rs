@@ -393,6 +393,13 @@ mod tests {
     }
 
     #[test]
+    fn outdoors_rooms_are_drawn_as_ground() {
+        let view = overview("room 1 \"Yard\" 0,0 2x2 outdoors\nroom 2 \"Hall\" 2,0 2x2\n");
+        let yard = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| Point::new(x, y));
+        assert_eq!(view.ground, BTreeSet::from(yard));
+    }
+
+    #[test]
     fn features_outside_the_area_stay_for_their_captions() {
         let source = "room 1 \"A\" 0,0 4x4 battle margin=1\n  statue 1,-2 \"Idol\"\n";
         let view = battle_of_first_room(source, Audience::Gm);

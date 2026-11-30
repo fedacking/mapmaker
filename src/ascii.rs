@@ -150,6 +150,7 @@ fn feature_glyph(kind: FeatureKind) -> char {
         FeatureKind::Deep => '=',
         FeatureKind::Rubble => ':',
         FeatureKind::Pit => '_',
+        FeatureKind::Void => 'v',
         FeatureKind::Lava => '!',
         FeatureKind::Mud => ',',
         FeatureKind::Ice => '-',
@@ -210,6 +211,8 @@ mod tests {
     use crate::layout::lay_out;
     use crate::view::{Audience, Focus};
     use mapmaker_format::parse;
+    use mapmaker_format::vocab::CellChar;
+    use strum::IntoEnumIterator;
 
     #[test]
     fn draws_rooms_doors_and_a_legend() {
@@ -237,6 +240,30 @@ mod tests {
             text.ends_with("legend: # wall, ' ground, + door, . floor\n"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_void_is_marked_v() {
+        let source = "room 1 \"A\" 0,0 4x2\n  void 0,1 4x1\n";
+        let dungeon = lay_out(parse(source).unwrap()).unwrap();
+        let text = render(&View::overview(&dungeon));
+        let rows = "   0 #.1..#\n   1 #vvvv#\n";
+        assert!(text.contains(rows), "{text}");
+        assert!(
+            text.ends_with("legend: # wall, . floor, v void\n"),
+            "{text}"
+        );
+    }
+
+    /// A terrain character in a `cells` row shows as the same character in
+    /// the preview.
+    #[test]
+    fn cell_characters_and_preview_glyphs_agree() {
+        for cell in CellChar::iter() {
+            if let Some(kind) = cell.feature() {
+                assert_eq!(feature_glyph(kind).to_string(), cell.as_ref(), "{kind:?}");
+            }
+        }
     }
 
     #[test]

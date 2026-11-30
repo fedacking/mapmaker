@@ -1,18 +1,19 @@
 //! SVG output. Maps are drawn in grid units (one unit per square); the
 //! document's width and height scale that to pixels.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mapmaker_format::grid::{Point, Rect};
 use mapmaker_format::model::{Allegiance, Feature, Token};
 use mapmaker_format::vocab::{DoorKind, FeatureKind, FeatureLayer, Orientation, Side};
+use strum::IntoEnumIterator;
 use svg::Document;
 use svg::node::element::path::Data;
 use svg::node::element::{
     Circle, ClipPath, Definitions, Group, Line, Path, Pattern, Rectangle, Text,
 };
 
-use crate::layout::{Dungeon, Edge, PlacedDoor, Surface};
+use crate::layout::{Dungeon, Edge, PlacedDoor, Surface, terrain_caption_row};
 use crate::view::{Audience, Focus, View};
 
 const PAPER: &str = "#f3eee1";
@@ -200,21 +201,27 @@ fn wall_runs<'e>(edges: impl IntoIterator<Item = &'e Edge>) -> Vec<(Point, Point
         .collect()
 }
 
-/// The dungeon itself: floor, terrain, grid, walls, objects, doors and tokens,
-/// clipped to the view's area.
+/// The dungeon itself: floor, terrain, grid, terrain edges, walls, terrain
+/// captions, objects, doors and tokens, clipped to the view's area. Terrain
+/// edges and captions go straight into their groups, so a map without them
+/// draws exactly what it did before they existed.
 fn map(view: &View, grid_colour: &str) -> Group {
     let rock = Group::new()
         .add(definitions(view))
         .add(rectangle(view.area).set("fill", "url(#hatch)"));
-    surfaces(view)
+    let on_floor = terrain_edges(view).into_iter().fold(
+        terrain(view).add(grid(view.area, grid_colour)),
+        |group, edge| group.add(edge),
+    );
+    let walled = surfaces(view)
         .into_iter()
         .fold(rock, |group, surface| group.add(surface))
-        .add(
-            terrain(view)
-                .add(grid(view.area, grid_colour))
-                .set("clip-path", "url(#floor)"),
-        )
-        .add(walls(view))
+        .add(on_floor.set("clip-path", "url(#floor)"))
+        .add(walls(view));
+    view.features
+        .iter()
+        .filter_map(terrain_caption)
+        .fold(walled, |group, caption| group.add(caption))
         .add(
             view.features
                 .iter()
@@ -320,27 +327,129 @@ fn terrain(view: &View) -> Group {
         .filter(|feature| feature.kind.layer() == FeatureLayer::Terrain)
         .fold(Group::new(), |group, feature| {
             let shape = Path::new().set("d", squares_path(&feature.shape.squares()));
-            let (fill, pattern) = terrain_style(feature.kind);
-            let group = group.add(shape.clone().set("fill", fill));
-            match pattern {
+            let style = terrain_style(feature.kind);
+            let group = group.add(shape.clone().set("fill", style.fill));
+            match style.pattern {
                 Some(pattern) => group.add(shape.set("fill", pattern)),
                 None => group,
             }
         })
 }
 
-/// Fill colour, and a pattern drawn over it.
-fn terrain_style(kind: FeatureKind) -> (&'static str, Option<&'static str>) {
-    match kind {
-        FeatureKind::Water => ("#b9d9e6", None),
-        FeatureKind::Deep => ("#7fb0cc", None),
-        FeatureKind::Rubble => ("#e7e0d0", Some("url(#rubble)")),
-        FeatureKind::Pit => ("#2e2b28", None),
-        FeatureKind::Lava => ("#e2763d", None),
-        FeatureKind::Mud => ("#b39672", None),
-        FeatureKind::Ice => ("#e3f1f6", None),
-        _ => ("#dddddd", None),
+/// How a terrain kind is drawn.
+struct TerrainStyle {
+    fill: &'static str,
+    /// Drawn over the fill.
+    pattern: Option<&'static str>,
+    edge: TerrainEdge,
+}
+
+/// The line drawn around the outside of a terrain kind's squares, over the
+/// grid. Most terrain has none: its fill is enough.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TerrainEdge {
+    None,
+    /// A drop you can see across, like a `void`.
+    Dashed,
+}
+
+fn terrain_style(kind: FeatureKind) -> TerrainStyle {
+    let (fill, pattern, edge) = match kind {
+        FeatureKind::Water => ("#b9d9e6", None, TerrainEdge::None),
+        FeatureKind::Deep => ("#7fb0cc", None, TerrainEdge::None),
+        FeatureKind::Rubble => ("#e7e0d0", Some("url(#rubble)"), TerrainEdge::None),
+        FeatureKind::Pit => ("#2e2b28", None, TerrainEdge::None),
+        FeatureKind::Void => ("#cbd3d9", None, TerrainEdge::Dashed),
+        FeatureKind::Lava => ("#e2763d", None, TerrainEdge::None),
+        FeatureKind::Mud => ("#b39672", None, TerrainEdge::None),
+        FeatureKind::Ice => ("#e3f1f6", None, TerrainEdge::None),
+        _ => ("#dddddd", None, TerrainEdge::None),
+    };
+    TerrainStyle {
+        fill,
+        pattern,
+        edge,
     }
+}
+
+/// How a terrain edge's line is drawn.
+struct EdgeStroke {
+    width: f32,
+    /// An SVG `stroke-dasharray`; `None` for a solid line.
+    dashes: Option<&'static str>,
+}
+
+/// The line for a terrain edge, or `None` for no edge.
+fn edge_stroke(edge: TerrainEdge) -> Option<EdgeStroke> {
+    match edge {
+        TerrainEdge::None => None,
+        TerrainEdge::Dashed => Some(EdgeStroke {
+            width: 0.06,
+            dashes: Some("0.25 0.15"),
+        }),
+    }
+}
+
+/// One outline per terrain kind that has an edge and is on the map, around
+/// all of that kind's squares together, so touching areas share one outline.
+fn terrain_edges(view: &View) -> Vec<Path> {
+    FeatureKind::iter()
+        .filter_map(|kind| {
+            let stroke = edge_stroke(terrain_style(kind).edge)?;
+            let squares: BTreeSet<Point> = view
+                .features
+                .iter()
+                .filter(|feature| feature.kind == kind)
+                .flat_map(|feature| feature.shape.squares())
+                .collect();
+            (!squares.is_empty()).then(|| edge_path(&outline(&squares), &stroke))
+        })
+        .collect()
+}
+
+/// The edges between the squares and the squares around them.
+fn outline(squares: &BTreeSet<Point>) -> Vec<Edge> {
+    squares
+        .iter()
+        .flat_map(|square| {
+            square
+                .neighbours()
+                .into_iter()
+                .filter(|neighbour| !squares.contains(neighbour))
+                .map(|neighbour| Edge::between(*square, neighbour))
+        })
+        .collect()
+}
+
+fn edge_path(edges: &[Edge], stroke: &EdgeStroke) -> Path {
+    let data = wall_runs(edges)
+        .into_iter()
+        .fold(Data::new(), |data, (start, end)| {
+            data.move_to((start.x, start.y)).line_to((end.x, end.y))
+        });
+    let path = Path::new()
+        .set("d", data)
+        .set("stroke", INK)
+        .set("stroke-width", stroke.width)
+        .set("fill", "none");
+    match stroke.dashes {
+        Some(dashes) => path.set("stroke-dasharray", dashes),
+        None => path,
+    }
+}
+
+/// A terrain feature's label, written centred on its `terrain_caption_row`.
+/// Players never see one: the view strips labels other than `text` from
+/// their maps.
+fn terrain_caption(feature: &Feature) -> Option<Text> {
+    let row = terrain_caption_row(feature)?;
+    let label = feature.label.as_deref()?;
+    let (cx, _) = centre(row);
+    Some(
+        halo(text(label, cx, row.bottom() as f32 - 0.35, 0.38))
+            .set("text-anchor", "middle")
+            .set("font-style", "italic"),
+    )
 }
 
 fn grid(area: Rect, colour: &str) -> Path {
@@ -410,6 +519,7 @@ fn object(feature: &Feature) -> Group {
         | FeatureKind::Deep
         | FeatureKind::Rubble
         | FeatureKind::Pit
+        | FeatureKind::Void
         | FeatureKind::Lava
         | FeatureKind::Mud
         | FeatureKind::Ice => Group::new(),
@@ -849,5 +959,38 @@ mod tests {
             orientation: Orientation::Horizontal,
         });
         assert_eq!(wall_runs(&edges), [(Point::new(0, 0), Point::new(3, 0))]);
+    }
+
+    #[test]
+    fn outline_goes_around_the_squares() {
+        let squares = BTreeSet::from([Point::new(0, 0), Point::new(1, 0)]);
+        let runs = wall_runs(&outline(&squares));
+        let expected = [
+            (Point::new(0, 0), Point::new(2, 0)),
+            (Point::new(0, 1), Point::new(2, 1)),
+            (Point::new(0, 0), Point::new(0, 1)),
+            (Point::new(2, 0), Point::new(2, 1)),
+        ];
+        assert_eq!(runs, expected);
+    }
+
+    /// A caption on `all` terrain in a `cells` room sits in the lowest row
+    /// that has squares, not in the rock rows below it.
+    #[test]
+    fn caption_on_all_terrain_sits_in_the_last_row_with_squares() {
+        let source = "room 1 \"Pit\" cells 0,0 battle\n  |#....#\n  |#....#\n  |######\n  void all \"drop\"\n";
+        let dungeon = crate::layout::lay_out(mapmaker_format::parse(source).unwrap()).unwrap();
+        let focus = Focus {
+            room: 0,
+            phase: None,
+        };
+        let view = View::battle(&dungeon, focus, Audience::Gm);
+        let void = view
+            .features
+            .iter()
+            .find(|feature| feature.kind == FeatureKind::Void)
+            .unwrap();
+        let caption = terrain_caption(void).unwrap().to_string();
+        assert!(caption.contains("y=\"1.65\""), "{caption}");
     }
 }

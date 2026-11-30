@@ -89,7 +89,7 @@ room 1 "Guard Post" 0,0 6x4
 ### room
 
 ```text
-room ID "NAME" SHAPE [battle] [margin=N]
+room ID "NAME" SHAPE [FLAGS] [margin=N]
 ```
 
 *Allowed:* not indented.
@@ -102,8 +102,9 @@ and uses absolute coordinates. Everything indented under the room uses
 coordinates relative to the room's top-left corner (the corner of its
 bounding box), so moving the room moves its contents.
 
-`battle` makes a battle map for the room; a room with phases gets one per
-phase without it. `margin=N` sets how many squares around the room the
+FLAGS are *Room flags*: `battle` makes a battle map for the room (a room
+with phases gets one per phase without it), and `outdoors` opens the
+room to the sky. `margin=N` sets how many squares around the room the
 battle map shows (default 2).
 
 ```dungeon
@@ -114,6 +115,7 @@ room 3 "Eel Grotto" cells 0,10
   |#..~~..#
   |..~==~..
   |##....##
+room 4 "Cloister" 20,0 6x6 outdoors
 ```
 
 ### label
@@ -280,6 +282,7 @@ Puts terrain or an object on the map. *Allowed:* not indented; indented under a 
 | `deep` | terrain | Deep water. |
 | `rubble` | terrain | Rubble or other difficult ground. |
 | `pit` | terrain | A pit or chasm. |
+| `void` | terrain | Open to the level below, like the floor of a gallery over a double-height hall: a drop you can see across. Unlike `pit`, the floor below is in view, so it is drawn pale with a dashed edge. |
 | `lava` | terrain | Lava. |
 | `mud` | terrain | Mud. |
 | `ice` | terrain | Ice. |
@@ -330,6 +333,7 @@ room 1 "Shrine" 0,0 10x8
 | `circle` | `circle CX,CY rR`: the squares whose centres are within R of the grid corner CX,CY. |
 | `poly` | `poly X,Y X,Y X,Y ...`: the squares whose centres are inside the polygon through three or more grid corners. |
 | `cells` | `cells X,Y`: rooms only. The shape is drawn in `\|` rows indented under the room, one character per square, with the first row's first character at X,Y. Rows may differ in length. |
+| `all` | `all`: terrain in a room or phase only. Every square of the room, so `void all` opens the whole room to the level below. |
 
 Characters in `cells` rows (each row starts with `|`):
 
@@ -341,6 +345,7 @@ Characters in `cells` rows (each row starts with `|`):
 | `=` | Floor with deep water. |
 | `:` | Floor with rubble. |
 | `_` | Floor with a pit. |
+| `v` | Floor open to the level below (`void`). |
 | `O` | Floor with a pillar. |
 
 ## Wall spots
@@ -391,6 +396,7 @@ Directions for `door X,Y v|h`:
 | Flag | Meaning |
 |---|---|
 | `battle` | Make a battle map for this room. |
+| `outdoors` | Open to the sky, like a courtyard or a cloister garth: its floor is drawn as outdoor ground, the same as `outside`. |
 
 | Setting | Meaning |
 |---|---|
